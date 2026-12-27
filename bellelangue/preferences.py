@@ -1,7 +1,7 @@
 """Provider and shortcut defaults. A pack download is independent of Save."""
 
 from dataclasses import replace
-from threading import Thread
+from threading import Event, Thread
 from time import sleep
 
 import gi
@@ -102,7 +102,7 @@ class Preferences(Adw.Dialog):
         self.saved = prefs = parent.prefs
         self.toolbar = Adw.ToolbarView()
         self.set_child(self.toolbar)
-        header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        self.header = header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
         for label, action in (("Cancel", self.close), ("Save", self.save)):
             button = Gtk.Button(label=label)
             button.connect("clicked", lambda _, cb=action: cb())
@@ -112,9 +112,11 @@ class Preferences(Adw.Dialog):
             else:
                 header.pack_start(button)
         self.banner = Adw.Banner(use_markup=False)
+        self.banner.connect("button-clicked", self.cancel_download)
+        self.cancel = None
         self.toolbar.add_top_bar(header)
         self.toolbar.add_top_bar(self.banner)
-        page = Adw.PreferencesPage()
+        self.page = page = Adw.PreferencesPage()
         self.toolbar.set_content(page)
 
         self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
@@ -138,6 +140,13 @@ class Preferences(Adw.Dialog):
         self.packs = Adw.ExpanderRow(title="Language packs")
         self.pack_buttons = {}
         self.pack_group = group(page, "", self.packs)
+        self.engine_row = Adw.ActionRow(
+            title="Update offline engine", subtitle="Improve detection for short selections."
+        )
+        update = Gtk.Button(label="Update", valign=Gtk.Align.CENTER)
+        update.connect("clicked", lambda _: self.download(None))
+        self.engine_row.add_suffix(update)
+        self.packs.add_row(self.engine_row)
         for pair, (_, size, _) in offline.PAIRS.items():
             row = Adw.ActionRow(title=offline.label(pair), subtitle=f"{size} MB")
             button = Gtk.Button(valign=Gtk.Align.CENTER)
@@ -197,23 +206,46 @@ class Preferences(Adw.Dialog):
             count += installed
             button.set_label("Installed" if installed else "Download")
             button.set_sensitive(not installed)
+        self.engine_row.set_visible(count > 0 and not offline.runtime_ready())
         self.packs.set_subtitle(
             f"{count} installed" if count else "Download a pair to translate offline"
         )
 
+    def cancel_download(self, *_):
+        if self.cancel:
+            self.cancel.set()
+            self.banner.set_button_label(None)
+            self.warn("Cancelling download…")
+
     def download(self, pair):
-        self.pack_buttons[pair].set_label("Installing…")
-        self.warn("")
+        self.cancel = cancel = Event()
+        self.warn("Preparing download…")
         self.set_can_close(False)
-        self.toolbar.set_sensitive(False)
+        self.header.set_sensitive(False)
+        self.page.set_sensitive(False)
+
+        def progress(message, can_cancel=False):
+            if not cancel.is_set():
+                self.warn(message)
+                self.banner.set_button_label("Cancel download" if can_cancel else None)
+
+        def install():
+            if pair is None:
+                GLib.idle_add(progress, "Updating the offline engine…")
+                offline.prepare_runtime()
+            else:
+                offline.install(pair, lambda *args: GLib.idle_add(progress, *args), cancel.is_set)
 
         def done(_, problem):
+            self.cancel = None
+            self.banner.set_button_label(None)
             self.set_can_close(True)
-            self.toolbar.set_sensitive(True)
+            self.header.set_sensitive(True)
+            self.page.set_sensitive(True)
             self.refresh_packs()
-            self.warn(problem)
+            self.warn("" if cancel.is_set() else problem)
 
-        background(lambda: offline.install(pair), done)
+        background(install, done)
 
     def provider_changed(self, *_):
         provider = selected(self.provider, PROVIDERS)

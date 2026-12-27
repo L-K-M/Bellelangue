@@ -1,6 +1,7 @@
 """Native translator for typed or pasted text, and setup for the Shell shortcuts."""
 
 import json
+import os
 import sys
 
 import gi
@@ -28,6 +29,8 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
+        self.speech = None
+        self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
         toolbar = Adw.ToolbarView()
@@ -83,8 +86,16 @@ class Window(Adw.ApplicationWindow):
         field.set_overflow(Gtk.Overflow.HIDDEN)
         box.append(field)
         controls = Gtk.Box(spacing=8)
-        self.engine = label(hexpand=True, css_classes=["dim-label"])
+        self.engine = label(hexpand=True)
         controls.append(self.engine)
+        self.copy_original = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy original")
+        self.copy_original.connect("clicked", self.copy_input)
+        controls.append(self.copy_original)
+        self.read_original = Gtk.Button(
+            icon_name="audio-volume-high-symbolic", tooltip_text="Listen to original"
+        )
+        self.read_original.connect("clicked", self.listen)
+        controls.append(self.read_original)
         self.go = Gtk.Button(
             label="Translate",
             css_classes=["suggested-action"],
@@ -99,21 +110,36 @@ class Window(Adw.ApplicationWindow):
         self.note = label(selectable=True)
         self.copy = Gtk.Button(label="Copy translation", halign=Gtk.Align.START)
         self.copy.connect("clicked", self.copy_text)
-        for widget in (self.output, self.note, self.copy):
+        self.read_translation = Gtk.Button(
+            label="Listen", tooltip_text="Listen to translation", visible=self.voice_available
+        )
+        self.read_translation.connect("clicked", self.listen)
+        self.actions = Gtk.Box(spacing=8)
+        self.actions.append(self.copy)
+        self.actions.append(self.read_translation)
+        self.speech_error = label(visible=False)
+        for widget in (self.output, self.note, self.actions):
             self.result.append(widget)
         box.append(self.result)
+        box.append(self.speech_error)
         group(page, "", box)
 
         self.enable = Gtk.Button(label="Enable", valign=Gtk.Align.CENTER, visible=False)
         self.enable.connect("clicked", lambda *_: self.check_shell(True))
+        self.set_size_request(320, 340)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 460sp"))
         rows = []
-        for title, keys in (
-            ("Translate selected text", "<Super><Alt>t"),
-            ("Translate a screen area", "<Super><Alt><Shift>t"),
+        for title, keys, shortcut in (
+            ("Translate selected text", "<Super><Alt>t", "Super + Alt + T"),
+            ("Translate a screen area", "<Super><Alt><Shift>t", "Super + Alt + Shift + T"),
         ):
             row = Adw.ActionRow(title=title)
-            row.add_suffix(Gtk.ShortcutLabel(accelerator=keys, valign=Gtk.Align.CENTER))
+            keycaps = Gtk.ShortcutLabel(accelerator=keys, valign=Gtk.Align.CENTER)
+            row.add_suffix(keycaps)
+            narrow.add_setter(keycaps, "visible", False)
+            narrow.add_setter(row, "subtitle", shortcut)
             rows.append(row)
+        self.add_breakpoint(narrow)
         self.shortcuts = group(page, "GNOME shortcuts", *rows)
         self.shortcuts.set_header_suffix(self.enable)
         self.check_shell()
@@ -141,6 +167,7 @@ class Window(Adw.ApplicationWindow):
     def settings(self, *_):
         if self.pending or self.get_visible_dialog():
             return
+        self.stop_speech()
         dialog = Preferences(self)
         dialog.connect("closed", lambda *_: self.update_setup())
         dialog.present(self)
@@ -168,11 +195,18 @@ class Window(Adw.ApplicationWindow):
         self.changed()
 
     def changed(self, *_):
+        self.stop_speech()
+        self.detected = ""
         self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
         self.result.set_visible(False)
         empty = self.buffer.get_char_count() == 0
         self.hint.set_visible(empty)
         self.go.set_sensitive(not empty)
+        self.copy_original.set_sensitive(not empty)
+        self.copy_original.set_icon_name("edit-copy-symbolic")
+        self.read_original.set_visible(
+            self.voice_available and not empty and self.source.get_selected() != 0
+        )
         self.output.set_label("")
         self.note.set_label("")
 
@@ -180,12 +214,71 @@ class Window(Adw.ApplicationWindow):
         self.get_clipboard().set(self.output.get_label())
         self.copy.set_label("Copied")
 
+    def copy_input(self, *_):
+        self.get_clipboard().set(self.buffer.get_text(*self.buffer.get_bounds(), False))
+        self.copy_original.set_icon_name("object-select-symbolic")
+
+    def stop_speech(self):
+        if self.speech:
+            self.speech.force_exit()
+            self.speech = None
+        self.speaker = None
+        self.speech_error.set_visible(False)
+        self.read_translation.set_label("Listen")
+        self.read_original.set_icon_name("audio-volume-high-symbolic")
+        self.read_original.set_tooltip_text("Listen to original")
+
+    def listen(self, button):
+        stopping = button == self.speaker
+        self.stop_speech()
+        if stopping:
+            return
+        if button == self.read_original:
+            text = self.buffer.get_text(*self.buffer.get_bounds(), False)
+            code = self.detected or selected(self.source, self.sources)
+            button.set_icon_name("media-playback-stop-symbolic")
+            button.set_tooltip_text("Stop listening")
+        else:
+            text = self.output.get_label()
+            code = selected(self.target, self.targets)
+            button.set_label("Stop")
+        voice = {"zh": "cmn", "nb": "no"}.get(code, code)
+
+        def unavailable():
+            self.stop_speech()
+            self.speech_error.set_label("Couldn’t play this voice. Check eSpeak NG and your audio output.")
+            self.speech_error.set_visible(True)
+
+        def completed(process, result):
+            if self.speech != process:
+                return
+            self.speech = None
+            try:
+                process.communicate_utf8_finish(result)
+                if process.get_successful():
+                    self.stop_speech()
+                    return
+            except GLib.Error:
+                pass
+            unavailable()
+
+        try:
+            self.speaker = button
+            self.speech = Gio.Subprocess.new(
+                ["/usr/bin/espeak-ng", "-v", voice, "--stdin"],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+            )
+            self.speech.communicate_utf8_async(text, None, completed)
+        except GLib.Error:
+            unavailable()
+
     def stop(self, *_):
+        self.stop_speech()
         if self.pending:
             self.pending.force_exit()
             self.pending = None
         self.go.set_label("Translate")
-        for widget in (self.source, self.target, self.input, self.gear):
+        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(True)
 
     def translate(self, *_):
@@ -194,6 +287,7 @@ class Window(Adw.ApplicationWindow):
             return
         if not self.go.get_sensitive():
             return
+        self.stop_speech()
         request = {
             "text": self.buffer.get_text(*self.buffer.get_bounds(), False),
             "target": selected(self.target, self.targets),
@@ -201,7 +295,7 @@ class Window(Adw.ApplicationWindow):
         }
         self.result.set_visible(False)
         self.go.set_label("Stop")
-        for widget in (self.source, self.target, self.input, self.gear):
+        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(False)
         try:
             self.pending = Gio.Subprocess.new(
@@ -228,12 +322,15 @@ class Window(Adw.ApplicationWindow):
     def display(self, state):
         self.result.set_visible(True)
         self.output.set_visible("translation" in state)
-        self.copy.set_visible("translation" in state)
+        self.actions.set_visible("translation" in state)
         self.copy.set_label("Copy translation")
         self.output.set_label(state.get("translation", ""))
         self.note.set_label(state.get("error") or state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
-        source = state.get("detected")
+        source = self.detected = state.get("detected", "")
+        self.read_original.set_visible(
+            self.voice_available and (bool(source) or self.source.get_selected() != 0)
+        )
         if source and self.source.get_selected() == 0:
             self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
         self.input.grab_focus()

@@ -37,10 +37,49 @@ function button(name, callback, icon = '', style = '') {
     return widget;
 }
 
+function languageButton(name, description, callback) {
+    const widget = button(description + ' ' + name, callback);
+    const row = new St.BoxLayout({style_class: 'bl-row'});
+    row.add_child(new St.Label({text: name, y_align: Clutter.ActorAlign.CENTER}));
+    row.add_child(new St.Icon({icon_name: 'pan-down-symbolic', icon_size: 12}));
+    widget.child = row;
+    return widget;
+}
+
 function controls(actor) {
     if (actor instanceof St.Button)
         return [actor];
     return actor.get_children().flatMap(controls);
+}
+
+function moveFocus(sheet, focus, key) {
+    const buttons = controls(sheet);
+    if (!buttons.includes(focus)) {
+        buttons[0]?.grab_key_focus();
+        return;
+    }
+    const horizontal = key === Clutter.KEY_Left || key === Clutter.KEY_Right;
+    const direction = key === Clutter.KEY_Left || key === Clutter.KEY_Up ? -1 : 1;
+    const center = actor => {
+        const [x, y] = actor.get_transformed_position();
+        return [x + actor.width / 2, y + actor.height / 2];
+    };
+    const [x, y] = center(focus);
+    let closest = null;
+    let distance = Infinity;
+    for (const candidate of buttons) {
+        const [cx, cy] = center(candidate);
+        const along = horizontal ? cx - x : cy - y;
+        const across = horizontal ? cy - y : cx - x;
+        if (along * direction <= 2 || (horizontal && Math.abs(across) > 2))
+            continue;
+        const score = Math.abs(along) * 1000 + Math.abs(across);
+        if (score < distance) {
+            closest = candidate;
+            distance = score;
+        }
+    }
+    closest?.grab_key_focus();
 }
 
 function scrollable(content, height) {
@@ -83,6 +122,7 @@ export default class Bellelangue extends Extension {
     _stopProcess() {
         this._task?.force_exit();
         this._task = null;
+        this._speaker = null;
         if (this._timeout)
             GLib.Source.remove(this._timeout);
         this._timeout = 0;
@@ -124,7 +164,7 @@ export default class Bellelangue extends Extension {
                 this._stopProcess();
                 if (!text?.trim())
                     this._show({error: 'Select text or press Super + Alt + Shift + T to capture an area.'});
-                else if ([...text.slice(0, 8001)].length > 4000)
+                else if ([...text.slice(0, 8001).replace(/\r\n/g, '\n')].length > 4000)
                     this._show({error: 'Select up to 4,000 characters.'});
                 else
                     this._translate({text});
@@ -162,6 +202,8 @@ export default class Bellelangue extends Extension {
         this._stopProcess();
         const seq = ++this._sequence;
         this._show({busy: image ? 'Reading the screen…' : 'Translating…'});
+        if (seq !== this._sequence)
+            return;
         const failed = {error: 'Couldn’t start Bellelangue. Check the installation.'};
         try {
             const task = Gio.Subprocess.new([...this._launcher, image ? '--area' : '--selection'],
@@ -208,8 +250,12 @@ export default class Bellelangue extends Extension {
                     return Clutter.EVENT_PROPAGATE;
                 const key = event.get_key_symbol();
                 const focus = global.stage.key_focus;
-                if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab, Clutter.KEY_Down, Clutter.KEY_Up].includes(key)) {
-                    const backwards = key === Clutter.KEY_Up || key === Clutter.KEY_ISO_Left_Tab ||
+                if ([Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Down, Clutter.KEY_Up].includes(key)) {
+                    moveFocus(popup, focus, key);
+                    return Clutter.EVENT_STOP;
+                }
+                if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(key)) {
+                    const backwards = key === Clutter.KEY_ISO_Left_Tab ||
                         !!(event.get_state() & Clutter.ModifierType.SHIFT_MASK);
                     const buttons = controls(popup);
                     const index = buttons.indexOf(focus);
@@ -235,7 +281,7 @@ export default class Bellelangue extends Extension {
                 return Clutter.EVENT_PROPAGATE;
             });
             this._grab = new GrabHelper(popup);
-            this._grab.grab({actor: popup, focus: popup, onUngrab: () => {
+            const grabbed = this._grab.grab({actor: popup, focus: popup, onUngrab: () => {
                 // GrabHelper still needs the actor until it has released its modal grab.
                 this._grab = null;
                 if (this._popup === popup) {
@@ -244,11 +290,16 @@ export default class Bellelangue extends Extension {
                     GLib.idle_add_once(GLib.PRIORITY_DEFAULT, () => popup.destroy());
                 }
             }});
+            if (!grabbed) {
+                this._grab = null;
+                this._close();
+                return;
+            }
         }
         this._draw();
     }
 
-    _draw(pick = '') {
+    _draw(pick = '', restore = '') {
         const sheet = this._popup;
         if (!this._state.busy)
             this._stopProcess();
@@ -256,6 +307,7 @@ export default class Bellelangue extends Extension {
         this._scroll = null;
         sheet.destroy_all_children();
         const state = this._state;
+        const voiceAvailable = GLib.file_test('/usr/bin/espeak-ng', GLib.FileTest.IS_EXECUTABLE);
         const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         sheet.width = Math.min(408 * scale, area.width - 20 * scale);
@@ -263,13 +315,14 @@ export default class Bellelangue extends Extension {
         const top = new St.BoxLayout({style_class: 'bl-row'});
         sheet.add_child(top);
         const content = column('bl-content');
+        let focus = sheet;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
         const settings = button('Settings', () => {
             this._close();
             Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
         }, 'emblem-system-symbolic');
         if (pick) {
-            top.add_child(button('Back', () => this._draw(), 'go-previous-symbolic'));
+            top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
             top.add_child(paragraph(pick === 'source' ? 'Translate from' : 'Translate into', 'bl-heading'));
             const languages = pick === 'source' ? {auto: 'Detect language', ...state.languages} : state.languages;
             for (const [code, name] of Object.entries(languages)) {
@@ -277,18 +330,52 @@ export default class Bellelangue extends Extension {
                     text: state.text, source: state.source, target: state.target, [pick]: code,
                 }), '', code === state[pick] ? 'bl-primary' : '');
                 content.add_child(choice);
+                if (code === state[pick])
+                    focus = choice;
             }
         } else if (state.text) {
             const langs = state.languages;
             const source = langs[state.detected] ?? langs[state.source] ?? 'Detect';
-            top.add_child(button(source + ' ▾', () => this._draw('source')));
+            const from = languageButton(source, 'Translate from', () => this._draw('source'));
+            const into = languageButton(langs[state.target], 'Translate into', () => this._draw('target'));
+            if (restore === 'source')
+                focus = from;
+            if (restore === 'target')
+                focus = into;
+            top.add_child(from);
             top.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: 14}));
-            top.add_child(button(langs[state.target] + ' ▾', () => this._draw('target')));
+            top.add_child(into);
             top.add_child(new St.Widget({x_expand: true}));
             top.add_child(settings);
             const original = new St.BoxLayout({style_class: 'bl-row'});
-            original.add_child(paragraph(state.text, 'bl-original'));
+            const long = [...state.text].length > 100 || state.text.split('\n').length > 3;
+            let text = state.text;
+            if (long && !state.expanded) {
+                text = text.replace(/\s+/g, ' ');
+                if ([...text].length > 85) {
+                    text = [...text].slice(0, 85).join('').trimEnd();
+                    const boundary = text.lastIndexOf(' ');
+                    text = (boundary > 60 ? text.slice(0, boundary) : text) + '…';
+                }
+            }
+            original.add_child(paragraph(text, 'bl-original'));
+            if (long) {
+                const toggle = button(state.expanded ? 'Collapse original' : 'Show full original', () => {
+                    state.expanded = !state.expanded;
+                    this._draw('', 'original');
+                }, state.expanded ? 'pan-up-symbolic' : 'pan-down-symbolic');
+                original.add_child(toggle);
+                if (restore === 'original')
+                    focus = toggle;
+            }
+            const code = state.detected || state.source;
+            if (voiceAvailable && code && code !== 'auto') {
+                original.add_child(button('Listen to original',
+                    b => this._listen(b, state.text, code, true), 'audio-volume-high-symbolic'));
+            }
             original.add_child(button('Copy original', b => this._copy(state.text, b), 'edit-copy-symbolic'));
+            for (const child of controls(original))
+                child.y_align = Clutter.ActorAlign.START;
             content.add_child(original);
             if (state.translation)
                 content.add_child(paragraph(state.translation, 'bl-translation'));
@@ -300,23 +387,21 @@ export default class Bellelangue extends Extension {
                 top.add_child(settings);
         }
         top.add_child(close);
-        if (state.error)
+        if (state.error && !pick)
             content.add_child(paragraph(state.error, 'bl-error'));
         if (!state.busy) {
             const scroll = this._scroll = scrollable(content, limit);
             sheet.add_child(scroll);
-            if (pick) {
-                for (const choice of content.get_children()) {
-                    choice.connect('key-focus-in', () => ensureActorVisibleInScrollView(scroll, choice));
-                }
-            }
+            for (const child of controls(content))
+                child.connect('key-focus-in', () => ensureActorVisibleInScrollView(scroll, child));
         }
         if (!pick && state.translation) {
             const actions = new St.BoxLayout({style_class: 'bl-row'});
             this._copyButton = button('Copy translation',
                 b => this._copy(state.translation, b), '', 'bl-primary');
             actions.add_child(this._copyButton);
-            actions.add_child(button('Listen', b => this._listen(b)));
+            if (voiceAvailable)
+                actions.add_child(button('Listen', b => this._listen(b, state.translation, state.target)));
             sheet.add_child(actions);
         } else if (!pick && state.error && state.text) {
             sheet.add_child(button('Try again', () => this._translate({
@@ -329,7 +414,7 @@ export default class Bellelangue extends Extension {
         const topY = y + height + 10 * scale <= bottom ? y + 10 * scale : (above ?? y) - height - 10 * scale;
         sheet.set_position(Math.round(Math.max(area.x + 10, Math.min(x, area.x + area.width - sheet.width - 10))),
             Math.round(Math.max(area.y + 10, Math.min(topY, bottom - height))));
-        sheet.grab_key_focus();
+        focus.grab_key_focus();
     }
 
     _copy(text, widget) {
@@ -340,31 +425,47 @@ export default class Bellelangue extends Extension {
             widget.child.icon_name = 'object-select-symbolic';
     }
 
-    _listen(widget) {
-        if (this._task) {
+    _listen(widget, text, language, original = false) {
+        if (this._speaker) {
+            const previous = this._speaker;
             this._stopProcess();
-            widget.label = 'Listen';
-            return;
+            previous.reset();
+            if (previous.widget === widget)
+                return;
         }
-        const {translation, target} = this._state;
-        const voice = {zh: 'cmn', nb: 'no'}[target] ?? target;
+        const voice = {zh: 'cmn', nb: 'no'}[language] ?? language;
+        const display = (label, icon) => {
+            if (original)
+                widget.child.icon_name = icon;
+            else
+                widget.label = label;
+            widget.accessible_name = label;
+        };
+        const reset = () => display(original ? 'Listen to original' : 'Listen', 'audio-volume-high-symbolic');
+        const failed = () => display('Voice unavailable', 'audio-volume-muted-symbolic');
         try {
             const task = this._task = Gio.Subprocess.new(['/usr/bin/espeak-ng', '-v', voice, '--stdin'],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-            widget.label = 'Stop';
-            task.communicate_utf8_async(translation, null, (proc, result) => {
+            this._speaker = {widget, reset};
+            display('Stop', 'media-playback-stop-symbolic');
+            task.communicate_utf8_async(text, null, (proc, result) => {
                 if (task !== this._task)
                     return;
                 this._task = null;
+                this._speaker = null;
                 try {
                     proc.communicate_utf8_finish(result);
-                    widget.label = proc.get_successful() ? 'Listen' : 'Voice unavailable';
+                    if (proc.get_successful())
+                        reset();
+                    else
+                        failed();
                 } catch {
-                    widget.label = 'Voice unavailable';
+                    failed();
                 }
             });
         } catch {
-            widget.label = 'Voice unavailable';
+            this._stopProcess();
+            failed();
         }
     }
 }

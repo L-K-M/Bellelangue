@@ -61,6 +61,10 @@ python3 -m unittest discover -s tests
 %{_datadir}/icons/hicolor/*/apps/ch.lkmc.Bellelangue.png
 
 %changelog
+* Sun Dec 27 2026 Bellelangue developers - 0.1.2-1
+- Improve detection for short selections and show progress for language packs.
+- Add playback and copy controls for originals, and reject incomplete translations.
+
 * Sun Dec 27 2026 Bellelangue developers - 0.1.1-1
 - Configure signed GitHub updates and move GNOME identifiers to ch.lkmc.
 

@@ -22,7 +22,7 @@ Translate a selection or draw a rectangle around text on your GNOME desktop. The
 
 Use the language buttons to correct the detected source or try another target. Navigate the popup with Tab or the arrow keys and press Enter to choose. Page Up and Page Down scroll long translations. Expand a long original with the down arrow beside it. The copy icon always copies the full original, including text recognised from the screen.
 
-In both the popup and the desktop window, the speaker beside the original reads it aloud once the source language is known. **Listen** reads the translation. Press the same control again to stop. Playback requires eSpeak NG and a voice for that language.
+The speaker beside the original reads it aloud once the source language is known. **Listen** reads the translation. Press the same control again to stop. These controls appear when eSpeak NG is installed and require a voice for that language. With Flatpak, use the GNOME popup for playback through the host.
 
 ## Install on GNOME
 
@@ -88,7 +88,7 @@ Draw a tight rectangle around a line or paragraph. Low contrast, small text and 
 
 ## Translation engines
 
-- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning. Automatic source detection can be unreliable for short phrases. Choose the source manually if necessary.
+- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning. Bellelangue detects one source language per selection. For mixed-language passages, translate one language at a time. If a short word has several possible languages, choose the source manually.
 - **DeepL** uses the API Free or API Pro endpoint and the corresponding key. **LibreTranslate** accepts a complete translation URL and an optional key.
 - **Ollama** and **llama.cpp** connect to a local server. Choose a locally hosted model with good language and JSON support.
 - **OpenAI**, **Anthropic**, **Venice**, **OpenRouter** and **OpenAI compatible** accept a model ID. For a custom provider, enter the full Chat Completions URL. **Models** requests the catalog using the entered or stored key. You can also type an ID. Chat models are asked for a dictionary gloss for individual words and an explanation for idioms. Output quality and language support depend on the provider.

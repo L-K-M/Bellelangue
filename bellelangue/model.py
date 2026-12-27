@@ -22,6 +22,10 @@ PRIVATE = re.compile(
 INVALID = "The model returned an unreadable translation. Try another model."
 
 
+def normalize_lines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def api_headers(settings, key, *, discovery=False):
     optional = CONFIGURABLE.copy()
     if discovery:
@@ -188,11 +192,15 @@ def parse(protocol, data):
         if protocol == "libre":
             return data["translatedText"], data.get("detectedLanguage", {}).get("language", ""), ""
         if protocol == "ollama":
+            if data.get("done") is False or data.get("done_reason") not in (None, "stop"):
+                raise ValueError
             content = data["message"]["content"]
         elif protocol == "messages":
+            if data.get("stop_reason") not in (None, "end_turn", "stop_sequence"):
+                raise ValueError
             content = next(b["text"] for b in data["content"] if b["type"] == "text")
         else:
-            if data["choices"][0].get("finish_reason") == "length":
+            if data["choices"][0].get("finish_reason") not in (None, "stop"):
                 raise ValueError
             content = data["choices"][0]["message"]["content"]
         item = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content))
@@ -203,6 +211,7 @@ def parse(protocol, data):
 
 def translate(settings, text, key=""):
     settings.validate()
+    text = normalize_lines(text)
     if not text.strip() or len(text) > LIMIT or BAD.search(text):
         raise ValueError("Select up to 4,000 characters of plain text.")
     if settings.provider == "offline":
@@ -217,8 +226,11 @@ def translate(settings, text, key=""):
         url = urlsplit(settings.url)
         data = send(url, url.path, headers, body)
         value, source, note = parse(settings.protocol, data)
+    if not all(isinstance(item, str) for item in (value, source, note)):
+        raise ValueError(INVALID)
+    value, note = normalize_lines(value), normalize_lines(note)
     if (
-        not all(isinstance(item, str) and not BAD.search(item) for item in (value, source, note))
+        any(BAD.search(item) for item in (value, source, note))
         or not value.strip()
         or len(value) > LIMIT * 4
         or len(note) > 2000

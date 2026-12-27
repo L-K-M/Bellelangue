@@ -1,6 +1,7 @@
 """On-demand, checksum-pinned Argos packs. Inference never downloads anything."""
 
 import hashlib
+import http.client
 import os
 import shutil
 import subprocess
@@ -14,6 +15,8 @@ from .languages import LANGUAGES, OFFLINE
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bellelangue"
 PYTHON = ROOT / "runtime/bin/python"
+INFERENCE = Path(__file__).with_name("inference.py")
+ENGINE = ("ctranslate2==4.9.4", "sentencepiece==0.2.3", "wordfreq==3.1.1")
 PAIRS = {
     # Argos package version, download size (MB), SHA-256.
     "fr_en": ("1_9", 67, "3b3052fee6bb1e8e8e632a26a723eb2a2c7710dfe73ba61ffd9b83e85d4f14c1"),
@@ -35,13 +38,21 @@ def label(pair):
     return " → ".join(LANGUAGES[c] for c in pair.split("_"))
 
 
+def runtime_ready():
+    try:
+        stamp = (ROOT / "runtime/requirements").read_text(encoding="utf-8")
+        return PYTHON.exists() and stamp.splitlines() == [sys.implementation.cache_tag, *ENGINE]
+    except (OSError, UnicodeError):
+        return False
+
+
 def prepare_runtime():
     options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
     try:
-        if not PYTHON.exists():
-            subprocess.run(
-                [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
-            )
+        # Re-running venv also repairs a partially installed interpreter.
+        subprocess.run(
+            [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
+        )
         subprocess.run(
             [
                 PYTHON,
@@ -52,13 +63,17 @@ def prepare_runtime():
                 "install",
                 "--disable-pip-version-check",
                 "--only-binary=:all:",
-                "ctranslate2==4.9.4",
-                "sentencepiece==0.2.3",
+                *ENGINE,
             ],
             check=True,
             **options,
         )
-        subprocess.run([PYTHON, "-I", "-c", "import ctranslate2, sentencepiece"], check=True, **options)
+        subprocess.run(
+            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], check=True, **options
+        )
+        (ROOT / "runtime/requirements").write_text(
+            "\n".join([sys.implementation.cache_tag, *ENGINE]), encoding="utf-8"
+        )
     except (OSError, subprocess.SubprocessError):
         raise ValueError(
             "Couldn’t install the offline engine. Check Python, pip and access to PyPI."
@@ -87,35 +102,65 @@ def unpack(archive, folder, checksum):
         raise ValueError("This pack is incomplete.")
 
 
-def install(pair):
+def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     version, size, digest = PAIRS[pair]
     url = f"https://argos-net.com/v1/translate-{pair}-{version}.argosmodel"
     packs = ROOT / "packs"
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if installed(pair):
+    if not runtime_ready():
+        progress("Installing the offline engine…")
+        prepare_runtime()
+    if cancelled() or installed(pair):
         return
-    prepare_runtime()
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
         try:
             request = urllib.request.Request(
                 url, headers={"User-Agent": "Bellelangue/0.1 (+https://github.com/L-K-M/Bellelangue)"}
             )
+            progress("Connecting to Argos…", True)
             with urllib.request.urlopen(request, timeout=45) as response:
+                previous = 0
                 while block := response.read(256 * 1024):
+                    if cancelled():
+                        return
                     if archive.tell() + len(block) > size * 1_000_000:
                         raise ValueError("The pack is larger than expected. Download stopped.")
                     archive.write(block)
+                    downloaded = archive.tell() // 1_000_000
+                    if downloaded > previous:
+                        previous = downloaded
+                        progress(f"{label(pair)} · {downloaded} of {size} MB", True)
+            if cancelled():
+                return
+            progress("Checking the download…")
             archive.seek(0)
             unpack(archive, Path(staging), digest)
-            if not installed(pair):
+            if not cancelled() and not installed(pair):
                 Path(staging).rename(packs / pair)
-        except (OSError, zipfile.BadZipFile):
+        except (OSError, http.client.HTTPException, zipfile.BadZipFile):
             raise ValueError(
                 "Couldn’t download the pack. Check your connection and free space."
             ) from None
 
 
 def detect(text):
+    # A statistical detector trained on prose struggles with isolated words.
+    # The frequency lists live alongside the packs, never in system Python.
+    if len(text) <= 128 and PYTHON.exists():
+        try:
+            code = subprocess.run(
+                [PYTHON, "-I", INFERENCE, "--detect", *OFFLINE],
+                input=text,
+                capture_output=True,
+                encoding="utf-8",
+                check=True,
+                timeout=5,
+            ).stdout.strip()
+            if code in OFFLINE:
+                return code
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            # Older installations may have the translation engine alone.
+            pass
     from langdetect import DetectorFactory, LangDetectException, detect
 
     DetectorFactory.seed = 0
@@ -149,7 +194,7 @@ def translate_offline(text, source, target):
             [
                 PYTHON,
                 "-I",
-                Path(__file__).with_name("inference.py"),
+                INFERENCE,
                 *(ROOT / "packs" / p for p in pairs),
             ],
             input=text,

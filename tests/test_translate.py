@@ -182,6 +182,13 @@ class ProviderTests(unittest.TestCase):
 
 class WorkerTests(unittest.TestCase):
     @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate", return_value={})
+    def test_normalize_selection_line_endings(self, translate, _):
+        result = worker.process(json.dumps({"text": "Bonjour\r\nLe monde\r!"}).encode())
+        self.assertEqual(result["text"], "Bonjour\nLe monde\n!")
+        self.assertEqual(translate.call_args.args[1], result["text"])
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
     @patch("bellelangue.worker.model.translate")
     def test_in_memory_image(self, translate, _):
         with patch("bellelangue.worker.read_image", return_value="selected") as read:

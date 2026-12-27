@@ -10,6 +10,73 @@ from bellelangue import inference, offline
 
 
 class OfflineTests(unittest.TestCase):
+    def test_short_selection_uses_frequency_margin(self):
+        words = {
+            "danke": {"de": 5.6},
+            "merci": {"fr": 5.6, "it": 4.3},
+            "ciao": {"it": 5.3, "fr": 3.4},
+            "hola": {"es": 5.2, "fr": 3.0},
+            "hello": {"en": 4.7, "it": 3.6},
+            "casa": {"it": 5.8, "es": 5.7},
+        }
+
+        def frequency(word, language, wordlist):
+            self.assertEqual(wordlist, "small")
+            return words.get(word, {}).get(language, 0)
+
+        for selection, code in (
+            ("Danke!", "de"), ("Merci", "fr"), ("CIAO", "it"),
+            ("¡Hola!", "es"), ("Hello, Max", "en"),
+            ("casa", ""), ("unknown", ""), ("123", ""), ("Olá " * 10, ""),
+        ):
+            with self.subTest(selection=selection):
+                self.assertEqual(
+                    inference.short_language(selection, offline.OFFLINE, frequency), code
+                )
+
+    def test_short_detection_keeps_selection_off_command_line(self):
+        with (
+            patch.object(offline, "PYTHON", Path(__file__)),
+            patch("bellelangue.offline.subprocess.run") as run,
+        ):
+            run.return_value.stdout = "fr"
+            self.assertEqual(offline.detect("Merci"), "fr")
+            self.assertNotIn("Merci", run.call_args.args[0])
+            self.assertEqual(run.call_args.kwargs["input"], "Merci")
+
+    def test_cancelled_pack_is_never_unpacked(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "runtime_ready", return_value=True),
+            patch.object(offline, "prepare_runtime") as prepare,
+            patch.object(offline, "unpack") as unpack,
+            patch("urllib.request.urlopen", return_value=io.BytesIO(b"x" * 2_000_000)),
+        ):
+            changes = []
+            offline.install(
+                "fr_en", lambda message, *_: changes.append(message), lambda: len(changes) > 1
+            )
+            self.assertIn("1 of 67 MB", changes[-1])
+            self.assertFalse(list((Path(folder) / "packs").iterdir()))
+            unpack.assert_not_called()
+            prepare.assert_not_called()
+
+    def test_runtime_stamp_matches_python_and_requirements(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch("bellelangue.offline.subprocess.run"),
+        ):
+            offline.PYTHON.parent.mkdir(parents=True)
+            offline.PYTHON.touch()
+            self.assertFalse(offline.runtime_ready())
+            offline.prepare_runtime()
+            self.assertTrue(offline.runtime_ready())
+            with patch.object(offline, "ENGINE", ("different",)):
+                self.assertFalse(offline.runtime_ready())
+
     def test_routes(self):
         self.assertEqual(offline.route("de", "fr"), ["de_en", "en_fr"])
         self.assertEqual(offline.route("en", "fr"), ["en_fr"])

@@ -52,7 +52,7 @@ def process(data, image=False):
                 target=request.get("target", prefs.target),
                 source=request.get("source", prefs.source),
             ).validate()
-        text = text.strip()
+        text = model.normalize_lines(text).strip()
         if not text:
             raise ValueError("Select text or press Super + Alt + Shift + T to capture an area.")
         if len(text) > model.LIMIT:
