@@ -42,8 +42,9 @@
       }
     ],
     "post-install": [
-      "install -Dm644 LICENSE /app/share/licenses/tesseract/LICENSE"
-    ]
+      "if test -f LICENSE; then license=LICENSE; else license=../LICENSE; fi; install -Dm644 \"$license\" /app/share/licenses/tesseract/LICENSE"
+    ],
+    "builddir": true
   },
   {
     "name": "tessdata-fast",

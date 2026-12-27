@@ -38,11 +38,7 @@ def label(pair):
 def prepare_runtime():
     options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
     try:
-        if os.environ.get("FLATPAK_ID") == "ch.lkmc.Bellelangue":
-            from .sandbox import prepare_python
-
-            prepare_python(PYTHON)
-        elif not PYTHON.exists():
+        if not PYTHON.exists():
             subprocess.run(
                 [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
             )
