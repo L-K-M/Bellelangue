@@ -1,0 +1,33 @@
+Package: bellelangue
+Version: 0.1.2-1
+Architecture: all
+Maintainer: Bellelangue developers <L-K-M@users.noreply.github.com>
+Installed-Size: 1124
+Depends: python3 (>= 3.11),
+ python3-gi,
+ python3-pil,
+ python3-langdetect,
+ python3-venv,
+ gir1.2-gtk-4.0,
+ gir1.2-adw-1,
+ libadwaita-1-0 (>= 1.5),
+ libsecret-tools,
+ gnome-shell (>= 49),
+ gnome-shell (<< 52),
+ tesseract-ocr,
+ tesseract-ocr-eng
+Recommends: gnome-keyring, espeak-ng
+Suggests: tesseract-ocr-deu, tesseract-ocr-fra, tesseract-ocr-ita, tesseract-ocr-spa
+Filename: pool/bellelangue_0.1.2-1_all.deb
+Size: 823408
+MD5sum: d83642c7fd13ba0ab7bb2a925efa48ae
+SHA1: ebbb4433ef3861f28c0c3fc322bd0c42c12fe6d2
+SHA256: d5f7b472e2f7aaa30e1067e053d81487517b62709dc292af8463fd3b45c5ba60
+Section: utils
+Priority: optional
+Homepage: https://github.com/L-K-M/Bellelangue
+Description: translate selections and screen regions in GNOME
+ Translate selected text and text in a screen region using a GNOME Shell
+ shortcut. Run OCR locally and choose offline packs or a translation provider.
+ This package enables signed updates from the project on GitHub.
+

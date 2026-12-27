@@ -1,8 +1,8 @@
 Package: bellelangue
-Version: 0.1.1-1
+Version: 0.1.2-1
 Architecture: all
 Maintainer: Bellelangue developers <L-K-M@users.noreply.github.com>
-Installed-Size: 1112
+Installed-Size: 1124
 Depends: python3 (>= 3.11),
  python3-gi,
  python3-pil,
@@ -18,11 +18,11 @@ Depends: python3 (>= 3.11),
  tesseract-ocr-eng
 Recommends: gnome-keyring, espeak-ng
 Suggests: tesseract-ocr-deu, tesseract-ocr-fra, tesseract-ocr-ita, tesseract-ocr-spa
-Filename: pool/bellelangue_0.1.1-1_all.deb
-Size: 821028
-MD5sum: ecc00511f0af0948aa7514fef7178cca
-SHA1: ec83d44005b8664fa2e87a347eb56ba7e3f2d2c1
-SHA256: 8e589667a18027f7d33d0fa4abd00cb99d5bb93a94d46fc89ee79cde8c1c749a
+Filename: pool/bellelangue_0.1.2-1_all.deb
+Size: 823408
+MD5sum: d83642c7fd13ba0ab7bb2a925efa48ae
+SHA1: ebbb4433ef3861f28c0c3fc322bd0c42c12fe6d2
+SHA256: d5f7b472e2f7aaa30e1067e053d81487517b62709dc292af8463fd3b45c5ba60
 Section: utils
 Priority: optional
 Homepage: https://github.com/L-K-M/Bellelangue
