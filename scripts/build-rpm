@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(awk '/^Version:/ {print $2}' data/bellelangue.spec)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p dist "$work/SOURCES"
+archive=bellelangue-$version.tar.gz
+tar --exclude='__pycache__' --exclude='*.compiled' --exclude='.DS_Store' \
+    --transform "s|^|bellelangue-$version/|" -czf "$work/SOURCES/$archive" \
+    LICENSE README.md artwork docs data bellelangue extension scripts tests
+rpmbuild --define "_topdir $work" -bb data/bellelangue.spec
+packages=("$work"/RPMS/noarch/*.rpm)
+cp "${packages[@]}" "$work/SOURCES/$archive" dist/
+scripts/checksums

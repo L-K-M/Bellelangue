@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../dist"
+shopt -s nullglob
+files=(bellelangue-*.rpm bellelangue-*.tar.gz bellelangue_*.deb)
+(( ${#files[@]} )) || exit 1
+sha256sum -- "${files[@]}" > SHA256SUMS

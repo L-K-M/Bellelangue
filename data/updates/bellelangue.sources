@@ -1,0 +1,4 @@
+Types: deb
+URIs: https://raw.githubusercontent.com/L-K-M/Bellelangue/linux/apt/
+Suites: ./
+Signed-By: /usr/share/keyrings/bellelangue.asc

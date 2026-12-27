@@ -1,0 +1,12 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.bellelangue" path="/org/gnome/shell/extensions/bellelangue/">
+    <key name="bellelangue-selection" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;t']</default>
+      <summary>Translate selected text</summary>
+    </key>
+    <key name="bellelangue-area" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;&lt;Shift&gt;t']</default>
+      <summary>Translate an area of the screen</summary>
+    </key>
+  </schema>
+</schemalist>

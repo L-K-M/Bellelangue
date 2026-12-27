@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+prefix=$HOME/.local
+app=ch.lkmc.Bellelangue
+uuid=bellelangue@lkmc.ch
+[[ $EUID -ne 0 && -f $prefix/share/bellelangue/bellelangue/worker.py ]] || {
+    echo 'No per-user installation found.' >&2; exit 1;
+}
+if [[ -f $prefix/share/applications/ch.adartes.Bellelangue.desktop && ! -f $prefix/share/applications/$app.desktop ]]; then
+    app=ch.adartes.Bellelangue
+    uuid=bellelangue@adartes.ch
+fi
+gnome-extensions disable "$uuid" || true
+rm -f "$prefix/share/metainfo/$app.metainfo.xml" "$prefix/bin/bellelangue" "$prefix/share/applications/$app.desktop" \
+    "$prefix/share/icons/hicolor/"*/apps/$app.png
+rm -rf "$prefix/share/bellelangue/bellelangue" "$prefix/share/gnome-shell/extensions/$uuid"
+gtk-update-icon-cache -qtf "$prefix/share/icons/hicolor" || true
+echo 'Removed Bellelangue. Language packs, settings and saved keys remain.'

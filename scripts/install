@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+prefix=/usr
+root=${DESTDIR:-}
+if [[ ${1:-} == --user ]]; then
+    [[ -z $root && $EUID -ne 0 ]] || { echo 'Run as your desktop user.' >&2; exit 1; }
+    [[ ! -e /usr/share/bellelangue ]] || { echo 'Update the system package instead.' >&2; exit 1; }
+    prefix=$HOME/.local
+    if [[ -e $prefix/share/applications/ch.adartes.Bellelangue.desktop ]]; then
+        echo 'Run scripts/uninstall-user to remove the old desktop entry first. Your settings and packs will stay in place.' >&2
+        exit 1
+    fi
+    /usr/bin/python3 -I -c 'import gi, PIL, langdetect; gi.require_version("Gtk","4.0"); gi.require_version("Adw","1"); from gi.repository import Adw, Gtk'
+    for tool in glib-compile-schemas secret-tool tesseract; do command -v "$tool" >/dev/null; done
+elif [[ ${1:-} == --flatpak && ${FLATPAK_DEST:-} == /app ]]; then
+    prefix=/app
+elif [[ ${1:-} != --package || -z $root ]]; then
+    echo 'Usage: scripts/install --user' >&2
+    exit 2
+fi
+dest=$root$prefix
+app=ch.lkmc.Bellelangue
+ext=$dest/share/gnome-shell/extensions/bellelangue@lkmc.ch
+install -Dm755 data/bellelangue "$dest/bin/bellelangue"
+install -Dm644 data/$app.desktop "$dest/share/applications/$app.desktop"
+install -Dm644 data/$app.metainfo.xml "$dest/share/metainfo/$app.metainfo.xml"
+icons=$dest/share/icons/hicolor
+for icon in data/icons/*.png; do
+    size=${icon##*/}
+    install -Dm644 "$icon" "$icons/${size%.png}/apps/$app.png"
+done
+install -Dm644 -t "$dest/share/bellelangue/bellelangue" bellelangue/*.py
+if [[ $1 == --flatpak ]]; then
+    install -Dm644 LICENSE "$dest/share/licenses/$app/LICENSE"
+    exit 0
+fi
+install -Dm644 -t "$ext" extension/{metadata.json,extension.js,stylesheet.css}
+install -Dm644 -t "$ext/schemas" extension/schemas/*.xml
+glib-compile-schemas --strict "$ext/schemas"
+if [[ $1 == --user ]]; then
+    # GNOME Shell may have started before ~/.local/bin was added to PATH.
+    /usr/bin/python3 -I - "$dest" "$app" <<'PY'
+import sys
+from pathlib import Path
+dest = Path(sys.argv[1])
+entry = dest / "share/applications" / (sys.argv[2] + ".desktop")
+path = str(dest / "bin/bellelangue")
+if any(c in path for c in '%"$`\\\n'):
+    raise SystemExit("Unsupported characters in home directory.")
+entry.write_text(entry.read_text().replace("Exec=bellelangue", f'Exec="{path}"'))
+PY
+    gtk-update-icon-cache -qtf "$icons" || true
+    echo 'Open Bellelangue from Activities. Sign out and back in to load new shortcut code.'
+fi

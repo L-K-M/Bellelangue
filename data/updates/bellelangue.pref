@@ -1,0 +1,7 @@
+Package: bellelangue
+Pin: release o=Bellelangue
+Pin-Priority: 500
+
+Package: *
+Pin: release o=Bellelangue
+Pin-Priority: -1

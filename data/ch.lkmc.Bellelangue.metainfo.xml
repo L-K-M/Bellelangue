@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ch.lkmc.Bellelangue</id>
+  <name>Bellelangue</name>
+  <summary>Translate selected text and screen regions in GNOME</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Unlicense</project_license>
+  <developer id="ch.lkmc"><name>Bellelangue developers</name></developer>
+  <description>
+    <p>Translate text from the keyboard or select part of your screen for local text recognition. Download language packs for offline translation or choose a translation provider.</p>
+    <p>Global shortcuts require GNOME Shell 49–51 and the Bellelangue extension. Flatpak users install the extension separately.</p>
+  </description>
+  <launchable type="desktop-id">ch.lkmc.Bellelangue.desktop</launchable>
+  <url type="homepage">https://github.com/L-K-M/Bellelangue</url>
+  <url type="bugtracker">https://github.com/L-K-M/Bellelangue/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.1" date="2026-12-27"/>
+  </releases>
+</component>

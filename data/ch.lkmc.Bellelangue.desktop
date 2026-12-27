@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bellelangue
+Comment=Translate selected text or an area of the screen
+Keywords=translation;languages;OCR;screen;dictionary;
+Exec=bellelangue
+Icon=ch.lkmc.Bellelangue
+Terminal=false
+Categories=Utility;TextTools;GNOME;GTK;
+StartupNotify=true

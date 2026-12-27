@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.compiled
+.DS_Store
+/dist/
+.venv/

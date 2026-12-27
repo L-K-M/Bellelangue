@@ -1,0 +1,89 @@
+[
+  {
+    "name": "leptonica",
+    "config-opts": [
+      "--disable-static",
+      "--disable-programs",
+      "--without-libwebp",
+      "--without-libopenjpeg"
+    ],
+    "sources": [
+      {
+        "type": "archive",
+        "url": "https://github.com/DanBloomberg/leptonica/releases/download/1.87.0/leptonica-1.87.0.tar.gz",
+        "sha256": "c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7"
+      }
+    ],
+    "post-install": [
+      "install -Dm644 leptonica-license.txt /app/share/licenses/leptonica/LICENSE"
+    ]
+  },
+  {
+    "name": "tesseract",
+    "buildsystem": "cmake-ninja",
+    "config-opts": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DBUILD_SHARED_LIBS=ON",
+      "-DBUILD_TRAINING_TOOLS=OFF",
+      "-DENABLE_NATIVE=OFF",
+      "-DDISABLE_ARCHIVE=ON",
+      "-DDISABLE_CURL=ON",
+      "-DGRAPHICS_DISABLED=ON",
+      "-DENABLE_PRECOMPILED_HEADERS=OFF",
+      "-DCMAKE_INSTALL_LIBDIR=lib"
+    ],
+    "sources": [
+      {
+        "type": "archive",
+        "url": "https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/fd17c671c51d6f752f5497345b8cd789297042a6",
+        "sha256": "4db5e15f270712bb7a86926c478a2bcf2aea4cd90f7ff20f333237742f8b3547",
+        "dest-filename": "tesseract-5.5.6.tar.gz",
+        "archive-type": "tar-gzip"
+      }
+    ],
+    "post-install": [
+      "install -Dm644 LICENSE /app/share/licenses/tesseract/LICENSE"
+    ]
+  },
+  {
+    "name": "tessdata-fast",
+    "buildsystem": "simple",
+    "build-commands": [
+      "install -Dm644 -t /app/share/tessdata *.traineddata",
+      "install -Dm644 LICENSE /app/share/licenses/tessdata-fast/LICENSE",
+      "TESSDATA_PREFIX=/app/share/tessdata tesseract --list-langs | grep -x eng"
+    ],
+    "sources": [
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/deu.traineddata",
+        "sha256": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d"
+      },
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata",
+        "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+      },
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/fra.traineddata",
+        "sha256": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca"
+      },
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/ita.traineddata",
+        "sha256": "b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827"
+      },
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/spa.traineddata",
+        "sha256": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464"
+      },
+      {
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  }
+]

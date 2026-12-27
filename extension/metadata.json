@@ -1,0 +1,8 @@
+{
+  "uuid": "bellelangue@lkmc.ch",
+  "name": "Bellelangue",
+  "description": "Translate selected text or text in a screen region.",
+  "shell-version": ["49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.bellelangue",
+  "version": 1
+}
