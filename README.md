@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > This codebase was written with substantial help from large language models.
 
-**Version** v<!-- version -->0.1.1<!-- /version --> · [Releases](https://github.com/L-K-M/Bellelangue/releases)
+**Version** v<!-- version -->0.1.2<!-- /version --> · [Releases](https://github.com/L-K-M/Bellelangue/releases)
 
 Translate a selection or draw a rectangle around text on your GNOME desktop. The translation opens near the pointer. Bellelangue also accepts typed and pasted text in its own window.
 
