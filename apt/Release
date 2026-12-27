@@ -1,0 +1,16 @@
+Acquire-By-Hash: yes
+Date: Sun, 27 Dec 2026 19:30:16 +0000
+Label: Bellelangue
+Origin: Bellelangue
+MD5Sum:
+ 673659fe8be7c04f2fabbe5218a3b0fa             1091 Packages
+ 7f8eacea1436996ac48a1e67ab63e8e9              657 Packages.gz
+SHA1:
+ a3470e7ebd6aa898706df3954088c1056ebb4014             1091 Packages
+ 8a82a323a219df117226c7db4998f183b44c4c41              657 Packages.gz
+SHA256:
+ 45a052a7f004b6ef6e36c3c428416632c71d2b5c4ad72d6ad729afa61311df52             1091 Packages
+ ee7a9f704e2a4b80166a3395145efe2c8900dba8d30b76f666ab846b5606780a              657 Packages.gz
+SHA512:
+ 64fc552101ae6b19c908dbbbde0ae9edc87b6cf096557835a1c48abd458fc9365b2697271033ae50a0edd23a9b15598f76b3d8f079d431e42f637980487fa6f6             1091 Packages
+ 97f567dd2bb85453073c42881657144020da371bcfeefde8835b2a7f877c04130356227d72897789e6e8c4754e8b7c617da5539bbba5b34a9c3f4055468c140a              657 Packages.gz
