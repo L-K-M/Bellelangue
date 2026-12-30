@@ -158,6 +158,10 @@ def detect(text):
             ).stdout.strip()
             if code in OFFLINE:
                 return code
+            if code == "ambiguous":
+                # Languages share these words, so the other detector could only
+                # guess. Let the user choose.
+                return ""
         except (OSError, UnicodeError, subprocess.SubprocessError):
             # Older installations may have the translation engine alone.
             pass

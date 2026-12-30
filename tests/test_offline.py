@@ -27,7 +27,7 @@ class OfflineTests(unittest.TestCase):
         for selection, code in (
             ("Danke!", "de"), ("Merci", "fr"), ("CIAO", "it"),
             ("¡Hola!", "es"), ("Hello, Max", "en"),
-            ("casa", ""), ("unknown", ""), ("123", ""), ("Olá " * 10, ""),
+            ("casa", "ambiguous"), ("unknown", ""), ("123", ""), ("Olá " * 10, ""),
         ):
             with self.subTest(selection=selection):
                 self.assertEqual(
@@ -43,6 +43,20 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(offline.detect("Merci"), "fr")
             self.assertNotIn("Merci", run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs["input"], "Merci")
+
+    def test_ambiguous_selection_is_left_to_the_user(self):
+        with (
+            patch.object(offline, "PYTHON", Path(__file__)),
+            patch("bellelangue.offline.subprocess.run") as run,
+            patch("langdetect.detect", return_value="es"),
+        ):
+            run.return_value.stdout = "ambiguous"
+            self.assertEqual(offline.detect("casa"), "")
+            with self.assertRaisesRegex(ValueError, "Choose the source language"):
+                offline.translate_offline("casa", "auto", "en")
+            # Words that the frequency lists don't have still go to the other detector.
+            run.return_value.stdout = ""
+            self.assertEqual(offline.detect("Desarrollador"), "es")
 
     def test_cancelled_pack_is_never_unpacked(self):
         with (
