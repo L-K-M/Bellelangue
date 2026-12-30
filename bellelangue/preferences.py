@@ -157,6 +157,7 @@ class Preferences(Adw.Dialog):
         self.refresh_packs()
 
         self.sources, self.targets = SOURCES, LANGUAGES
+        self.replaced = {}
         self.source = combo("Translate from", self.sources, prefs.source)
         self.target = combo("Translate into", self.targets, prefs.target)
         group(page, "Default languages", self.source, self.target)
@@ -279,12 +280,19 @@ class Preferences(Adw.Dialog):
             target = selected(self.target, self.targets)
             self.targets = offline.OFFLINE if local else LANGUAGES
             self.sources = {"auto": "Detect language", **self.targets}
+            if local:
+                self.replaced = {}
             for menu, choices, code, default in (
                 (self.source, self.sources, source, "auto"),
                 (self.target, self.targets, target, "en"),
             ):
+                # The packs cover few languages. Keep the others for the way back.
+                if code not in choices:
+                    self.replaced[menu], code = code, default
+                elif not local and code == default:
+                    code = self.replaced.get(menu, code)
                 menu.set_model(Gtk.StringList.new(list(choices.values())))
-                menu.set_selected(list(choices).index(code if code in choices else default))
+                menu.set_selected(list(choices).index(code))
                 menu.set_enable_search(not local)
         self.url.set_visible(provider in CONFIGURABLE)
         self.model.set_visible(PROVIDERS[provider][2] in CHAT)
