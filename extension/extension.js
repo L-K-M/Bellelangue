@@ -419,6 +419,9 @@ export default class Bellelangue extends Extension {
 
     _copy(text, widget) {
         clipboard().set_text(St.ClipboardType.CLIPBOARD, text);
+        // The list of languages has no copy button, but Ctrl + C works there too.
+        if (!widget)
+            return;
         if (widget === this._copyButton)
             widget.label = 'Copied';
         else
