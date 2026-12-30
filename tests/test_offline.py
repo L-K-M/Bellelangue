@@ -18,6 +18,9 @@ class OfflineTests(unittest.TestCase):
             "hola": {"es": 5.2, "fr": 3.0},
             "hello": {"en": 4.7, "it": 3.6},
             "casa": {"it": 5.8, "es": 5.7},
+            "nutmeg": {"en": 3.0},
+            "podest": {"de": 3.4},
+            "vegano": {"it": 3.3, "es": 3.1},
         }
 
         def frequency(word, language, wordlist):
@@ -27,6 +30,8 @@ class OfflineTests(unittest.TestCase):
         for selection, code in (
             ("Danke!", "de"), ("Merci", "fr"), ("CIAO", "it"),
             ("¡Hola!", "es"), ("Hello, Max", "en"),
+            # Rare words are clear if only one language has them.
+            ("Nutmeg", "en"), ("das Podest", "de"), ("vegano", "ambiguous"),
             ("casa", "ambiguous"), ("unknown", ""), ("123", ""), ("Olá " * 10, ""),
         ):
             with self.subTest(selection=selection):
