@@ -251,12 +251,12 @@ class Preferences(Adw.Dialog):
         provider = selected(self.provider, PROVIDERS)
         same = provider == self.saved.provider
         self.forget.set_active(False)
+        self.key.set_text("")
         self.url.set_text(self.saved.url if same else PROVIDERS[provider][1])
         self.model.set_text(self.saved.model if same else "")
         self.endpoint_changed()
 
     def endpoint_changed(self, *_):
-        self.key.set_text("")
         self.picker.invalidate()
         self.destination_changed()
 
