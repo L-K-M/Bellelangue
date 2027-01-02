@@ -1,3 +1,5 @@
+import importlib.util
+import io
 import json
 import tempfile
 import threading
@@ -191,16 +193,33 @@ class WorkerTests(unittest.TestCase):
     @patch("bellelangue.worker.config.load", return_value=config.Settings())
     @patch("bellelangue.worker.model.translate")
     def test_in_memory_image(self, translate, _):
-        with patch("bellelangue.worker.read_image", return_value="selected") as read:
-            translate.return_value = {"translation": "choisi"}
+        with patch("bellelangue.worker.read_image", return_value=("selected", 91)) as read:
+            translate.return_value = {"translation": "choisi", "note": "noun"}
             result = worker.process(b"pixels", image=True)
             read.assert_called_once_with(b"pixels", "eng")
             self.assertEqual(result["text"], "selected")
+            self.assertEqual(result["note"], "noun")
             self.assertEqual(translate.call_args.args[1], "selected")
             self.assertNotIn(b"pixels", json.dumps(result).encode())
         for data in (b"", b"garbage", b"\x89PNG\r\n\x1a\n" + b"x" * 32):
             self.assertIn("error", worker.process(data, image=True))
         translate.assert_called_once()
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate")
+    def test_unsure_recognition_is_reported(self, translate, _):
+        for confidence, note in ((59, "Text recognition was unsure. Check the original.\nnoun"), (60, "noun")):
+            with self.subTest(confidence=confidence):
+                with patch("bellelangue.worker.read_image", return_value=("selected", confidence)):
+                    translate.return_value = {"translation": "choisi", "note": "noun"}
+                    self.assertEqual(worker.process(b"pixels", image=True)["note"], note)
+                with patch("bellelangue.worker.read_image", return_value=("selected", confidence)):
+                    translate.return_value = {"translation": "choisi"}
+                    result = worker.process(b"pixels", image=True)
+                self.assertEqual(
+                    result.get("note", ""),
+                    "Text recognition was unsure. Check the original." if confidence < 60 else "",
+                )
 
     @patch("bellelangue.worker.config.load", return_value=config.Settings())
     @patch("bellelangue.worker.model.translate")
@@ -218,3 +237,34 @@ class WorkerTests(unittest.TestCase):
     def test_image_limits(self):
         with self.assertRaises(ValueError):
             worker.read_image(b"\x89PNG\r\n\x1a\n" + b"\xff" * 16, "fra")
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is not installed")
+    def test_read_image_tries_both_polarities(self):
+        from PIL import Image, ImageDraw, ImageStat
+
+        def capture(background):
+            image = Image.new("RGB", (200, 60), background)
+            ink = (10, 10, 10) if background[0] > 128 else (245, 245, 245)
+            ImageDraw.Draw(image).text((10, 20), "Hello", fill=ink)
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG")
+            return buffer.getvalue()
+
+        def mean(png):
+            with Image.open(io.BytesIO(png)) as image:
+                return ImageStat.Stat(image.convert("L")).mean[0]
+
+        for background in ((250, 250, 250), (12, 12, 12)):
+            seen = []
+            with patch(
+                "bellelangue.worker.ocr.recognize_best",
+                side_effect=lambda images, language: (seen.extend(images), ("Hello", 95))[1],
+            ) as best:
+                self.assertEqual(worker.read_image(capture(background), "eng"), ("Hello", 95))
+            best.assert_called_once_with(seen, "eng")
+            self.assertEqual(len(seen), 2)
+            # The likely polarity comes first, so the first image has a light background.
+            self.assertEqual((mean(seen[0]) > 128, mean(seen[1]) > 128), (True, False))
+
+        with self.assertRaisesRegex(ValueError, "Couldn’t read this image"):
+            worker.read_image(capture((250, 250, 250))[:80], "eng")

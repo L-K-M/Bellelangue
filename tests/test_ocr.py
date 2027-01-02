@@ -201,5 +201,133 @@ class RecognizeTests(unittest.TestCase):
             self.assertEqual(ocr.recognize(PNG, "eng"), "already text")
 
 
+class RecognizeBestTests(unittest.TestCase):
+    HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+
+    @staticmethod
+    def tsv(*words):
+        """Build TSV from (block, paragraph, line, word, confidence) tuples."""
+        rows = [RecognizeBestTests.HEADER, "1\t1\t0\t0\t0\t0\t0\t0\t100\t100\t-1\t"]
+        for number, (block, paragraph, line, word, confidence) in enumerate(words, start=1):
+            rows.append(f"5\t1\t{block}\t{paragraph}\t{line}\t{number}\t0\t0\t10\t10\t{confidence}\t{word}")
+        return "\n".join(rows) + "\n"
+
+    @staticmethod
+    def runner(outputs):
+        calls = []
+
+        def run(arguments, **kwargs):
+            calls.append((arguments, kwargs))
+            if "--list-langs" in arguments:
+                return completed(stdout=b"eng\ndeu\n")
+            value = outputs[kwargs["input"]]
+            if isinstance(value, Exception):
+                raise value
+            return completed(stdout=value)
+
+        run.calls = calls
+        return run
+
+    def test_keeps_the_more_confident_reading(self):
+        good = self.tsv((1, 1, 1, "Hello", 72.0), (1, 1, 1, "world", 70.0))
+        poor = self.tsv((1, 1, 1, "Hello", 41.0), (1, 1, 1, "vv0r1d", 12.0))
+        run = self.runner({PNG + b"a": good, PNG + b"b": poor})
+        with mock.patch.object(ocr.subprocess, "run", run):
+            text, confidence = ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng")
+        self.assertEqual((text, confidence), ("Hello world", 71.0))
+        readings = [call for call in run.calls if "--list-langs" not in call[0]]
+        self.assertEqual(
+            [arguments[arguments.index("--psm") + 1] for arguments, _ in readings], ["6", "6", "11", "11"]
+        )
+        self.assertEqual(
+            [kwargs["input"] for _, kwargs in readings], [PNG + b"a", PNG + b"b", PNG + b"a", PNG + b"b"]
+        )
+        for arguments, kwargs in readings:
+            self.assertEqual(arguments[:2], ["tesseract", "stdin"])
+            self.assertIn("tsv", arguments)
+            self.assertFalse(kwargs["shell"])
+
+    def test_a_confident_reading_costs_one_run(self):
+        good = self.tsv((1, 1, 1, "Hello", 93.0), (1, 1, 1, "world", 91.0))
+        poor = self.tsv((1, 1, 1, "Hello", 41.0), (1, 1, 1, "vv0r1d", 12.0))
+        run = self.runner({PNG + b"a": good, PNG + b"b": poor})
+        with mock.patch.object(ocr.subprocess, "run", run):
+            self.assertEqual(ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng"), ("Hello world", 92.0))
+        self.assertEqual([call for call in run.calls if "--list-langs" not in call[0]], run.calls[-1:])
+
+    def test_joins_lines_and_separates_paragraphs(self):
+        text = self.tsv(
+            (1, 1, 1, "first", 90.0), (1, 1, 1, "line", 90.0),
+            (1, 1, 2, "second", 90.0), (1, 1, 2, "line", 90.0),
+            (2, 1, 1, "next", 80.0), (2, 1, 1, "paragraph", 80.0),
+        )
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": text})):
+            result = ocr.recognize_best([PNG + b"a"], "eng")
+        self.assertEqual(result[0], "first line\nsecond line\n\nnext paragraph")
+        self.assertAlmostEqual(result[1], 520 / 6)
+
+    def test_ignores_empty_and_low_confidence_rows(self):
+        text = self.tsv((1, 1, 1, "clear", 88.0), (1, 1, 1, "", 0.0), (1, 1, 2, "kept", 20.0))
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": text})):
+            self.assertEqual(ocr.recognize_best([PNG + b"a"], "eng"), ("clear\nkept", 54.0))
+
+    def test_tries_sparse_mode_when_block_mode_finds_nothing(self):
+        empty = self.HEADER + "\n"
+        sparse = self.tsv((1, 1, 1, "Word", 77.0))
+        outputs = {PNG + b"a": [empty, sparse], PNG + b"b": [empty, empty]}
+        calls = []
+
+        def run(arguments, **kwargs):
+            if "--list-langs" in arguments:
+                return completed(stdout=b"eng\n")
+            calls.append(arguments[arguments.index("--psm") + 1])
+            return completed(stdout=outputs[kwargs["input"]].pop(0))
+
+        with mock.patch.object(ocr.subprocess, "run", run):
+            self.assertEqual(ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng"), ("Word", 77.0))
+        self.assertEqual(calls, ["6", "6", "11", "11"])
+
+    def test_no_text_and_failures(self):
+        empty = self.HEADER + "\n"
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": empty, PNG + b"b": empty})):
+            with self.assertRaises(ValueError) as caught:
+                ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng")
+        self.assertIn("No text", str(caught.exception))
+        broken = ValueError("Tesseract couldn’t read the image or language data. Check your OCR languages.")
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": broken, PNG + b"b": broken})):
+            with self.assertRaises(ValueError) as caught:
+                ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng")
+        self.assertIn("Tesseract", str(caught.exception))
+        # One unreadable image does not hide a readable one.
+        fine = self.tsv((1, 1, 1, "fine", 90.0))
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": broken, PNG + b"b": fine})):
+            self.assertEqual(ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng"), ("fine", 90.0))
+        # Output without TSV columns counts as unreadable.
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": "plain text\n"})):
+            with self.assertRaises(ValueError):
+                ocr.recognize_best([PNG + b"a"], "eng")
+
+    def test_doubtful_text_is_returned_with_its_confidence(self):
+        doubtful = self.tsv((1, 1, 1, "ti", 30.0))
+        empty = self.HEADER + "\n"
+        with mock.patch.object(ocr.subprocess, "run", self.runner({PNG + b"a": doubtful, PNG + b"b": empty})):
+            self.assertEqual(ocr.recognize_best([PNG + b"a", PNG + b"b"], "eng"), ("ti", 30.0))
+
+    def test_rejects_bad_input_before_running_tesseract(self):
+        run = self.runner({})
+        with mock.patch.object(ocr.subprocess, "run", run):
+            for images, language in (
+                ([b"not a png"], "eng"),
+                ([], "eng"),
+                ([PNG + b"a"], "eng;rm -rf /"),
+                ([PNG + b"a"], ""),
+                ([PNG + b"a"], None),
+                ([PNG + b"a"], "fra"),
+            ):
+                with self.subTest(images=images, language=language), self.assertRaises(ValueError):
+                    ocr.recognize_best(images, language)
+        self.assertEqual([call for call in run.calls if call[0][1] != "--list-langs"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

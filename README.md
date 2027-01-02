@@ -84,7 +84,7 @@ sudo dnf install tesseract-langpack-deu tesseract-langpack-fra
 sudo apt install tesseract-ocr-deu tesseract-ocr-fra
 ```
 
-Draw a tight rectangle around a line or paragraph. Low contrast, small text and complex layouts can cause mistakes. Review the original in the popup.
+Draw a tight rectangle around a line or paragraph. Bellelangue reads the capture as it is and inverted, and tries sparse text when a block of text is not found, so light text on a dark window works as well as dark text on a light page. A result that is still doubtful says so next to the translation. Low contrast, small text and complex layouts can cause mistakes. Review the original in the popup.
 
 ## Translation engines
 
