@@ -3,10 +3,12 @@
 import re
 import subprocess
 
+from . import process
 
-def _run(args, image=None, timeout=15):
+
+def _run(args, image=None, timeout=15, run=None):
     try:
-        result = subprocess.run(
+        result = (run or subprocess.run)(
             ["tesseract", *args],
             input=image,
             stdin=subprocess.DEVNULL if image is None else None,
@@ -56,7 +58,7 @@ def recognize(png, language):
                 f"Tesseract language '{code}' is missing. Installed languages include {installed[0]}."
             )
     # Page segmentation mode 6 handles a single line or a uniform block of text.
-    output = _run(["stdin", "stdout", "-l", "+".join(codes), "--psm", "6"], bytes(png), timeout=30)
+    output = _run(["stdin", "stdout", "-l", "+".join(codes), "--psm", "6"], bytes(png), timeout=30, run=process.run)
     text = "\n".join(s.rstrip() for s in output.splitlines()).strip()
     if not text:
         raise ValueError("No text found. Capture a clearer area or choose another recognition language.")

@@ -11,6 +11,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import process
 from .languages import LANGUAGES, OFFLINE
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bellelangue"
@@ -148,7 +149,7 @@ def detect(text):
     # The frequency lists live alongside the packs, never in system Python.
     if len(text) <= 128 and PYTHON.exists():
         try:
-            code = subprocess.run(
+            code = process.run(
                 [PYTHON, "-I", INFERENCE, "--detect", *OFFLINE],
                 input=text,
                 capture_output=True,
@@ -190,7 +191,7 @@ def translate_offline(text, source, target):
     if missing:
         raise ValueError("Download " + " and ".join(missing) + " in Bellelangue settings.")
     try:
-        value = subprocess.run(
+        value = process.run(
             [
                 PYTHON,
                 "-I",
