@@ -30,12 +30,15 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.copy_text_timer = 0
+        self.copy_input_timer = 0
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar()
         self.gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
+        self.gear.update_property([Gtk.AccessibleProperty.LABEL], ["Settings"])
         self.gear.connect("clicked", self.settings)
         bar.pack_end(self.gear)
         toolbar.add_top_bar(bar)
@@ -89,11 +92,13 @@ class Window(Adw.ApplicationWindow):
         self.engine = label(hexpand=True)
         controls.append(self.engine)
         self.copy_original = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy original")
+        self.copy_original.update_property([Gtk.AccessibleProperty.LABEL], ["Copy original"])
         self.copy_original.connect("clicked", self.copy_input)
         controls.append(self.copy_original)
         self.read_original = Gtk.Button(
             icon_name="audio-volume-high-symbolic", tooltip_text="Listen to original"
         )
+        self.read_original.update_property([Gtk.AccessibleProperty.LABEL], ["Listen to original"])
         self.read_original.connect("clicked", self.listen)
         controls.append(self.read_original)
         self.go = Gtk.Button(
@@ -126,7 +131,7 @@ class Window(Adw.ApplicationWindow):
 
         self.enable = Gtk.Button(label="Enable", valign=Gtk.Align.CENTER, visible=False)
         self.enable.connect("clicked", lambda *_: self.check_shell(True))
-        self.set_size_request(320, 340)
+        self.set_size_request(340, 340)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 460sp"))
         rows = []
         for title, keys, shortcut in (
@@ -196,6 +201,7 @@ class Window(Adw.ApplicationWindow):
 
     def changed(self, *_):
         self.stop_speech()
+        self.cancel_copy_feedback()
         self.detected = ""
         self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
         self.result.set_visible(False)
@@ -211,12 +217,34 @@ class Window(Adw.ApplicationWindow):
         self.note.set_label("")
 
     def copy_text(self, *_):
+        self.cancel_copy_feedback()
         self.get_clipboard().set(self.output.get_label())
         self.copy.set_label("Copied")
+        self.copy_text_timer = GLib.timeout_add(1800, self.reset_copy_text)
 
     def copy_input(self, *_):
+        self.cancel_copy_feedback()
         self.get_clipboard().set(self.buffer.get_text(*self.buffer.get_bounds(), False))
         self.copy_original.set_icon_name("object-select-symbolic")
+        self.copy_input_timer = GLib.timeout_add(1800, self.reset_copy_input)
+
+    def cancel_copy_feedback(self):
+        for timer in (self.copy_text_timer, self.copy_input_timer):
+            if timer:
+                GLib.source_remove(timer)
+        self.copy_text_timer = self.copy_input_timer = 0
+        self.copy.set_label("Copy translation")
+        self.copy_original.set_icon_name("edit-copy-symbolic")
+
+    def reset_copy_text(self):
+        self.copy_text_timer = 0
+        self.copy.set_label("Copy translation")
+        return GLib.SOURCE_REMOVE
+
+    def reset_copy_input(self):
+        self.copy_input_timer = 0
+        self.copy_original.set_icon_name("edit-copy-symbolic")
+        return GLib.SOURCE_REMOVE
 
     def stop_speech(self):
         if self.speech:
@@ -273,6 +301,7 @@ class Window(Adw.ApplicationWindow):
             unavailable()
 
     def stop(self, *_):
+        self.cancel_copy_feedback()
         self.stop_speech()
         if self.pending:
             self.pending.force_exit()
@@ -320,6 +349,7 @@ class Window(Adw.ApplicationWindow):
         self.display(state)
 
     def display(self, state):
+        self.cancel_copy_feedback()
         self.result.set_visible(True)
         self.output.set_visible("translation" in state)
         self.actions.set_visible("translation" in state)
