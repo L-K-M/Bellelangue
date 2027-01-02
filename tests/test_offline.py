@@ -10,6 +10,14 @@ from bellelangue import inference, offline
 
 
 class OfflineTests(unittest.TestCase):
+    @staticmethod
+    def complete_archive():
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as pack:
+            for name in offline.PACK_FILES:
+                pack.writestr("pack/" + name, "new " + name)
+        return archive.getvalue()
+
     def test_short_selection_uses_frequency_margin(self):
         words = {
             "danke": {"de": 5.6},
@@ -95,6 +103,7 @@ class OfflineTests(unittest.TestCase):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as pack:
             pack.writestr("pack/model/model.bin", b"weights")
+            pack.writestr("pack/model/config.json", b"{}")
             pack.writestr("pack/sentencepiece.model", b"tokens")
             pack.writestr("pack/../danger", b"untrusted")
             pack.writestr("pack/stanza/model.pt", b"unused")
@@ -109,6 +118,93 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual((root / "pack/model/model.bin").read_bytes(), b"weights")
             self.assertFalse((root / "danger").exists())
             self.assertFalse((root / "pack/stanza").exists())
+
+    def test_installed_requires_every_inference_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            python = root / "runtime/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            pack = root / "packs/fr_en"
+            for name in offline.PACK_FILES:
+                path = pack / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"present")
+            with (
+                patch.object(offline, "ROOT", root),
+                patch.object(offline, "PYTHON", python),
+            ):
+                self.assertTrue(offline.installed("fr_en"))
+                for name in offline.PACK_FILES:
+                    path = pack / name
+                    path.unlink()
+                    with self.subTest(missing=name):
+                        self.assertFalse(offline.installed("fr_en"))
+                    path.write_bytes(b"present")
+
+    def test_download_repairs_an_incomplete_pack(self):
+        raw = self.complete_archive()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            python = root / "runtime/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            target = root / "packs/fr_en"
+            (target / "model").mkdir(parents=True)
+            (target / "model/model.bin").write_bytes(b"old partial")
+            version = ("1", 1, hashlib.sha256(raw).hexdigest())
+            with (
+                patch.object(offline, "ROOT", root),
+                patch.object(offline, "PYTHON", python),
+                patch.object(offline, "PAIRS", {"fr_en": version}),
+                patch.object(offline, "runtime_ready", return_value=True),
+                patch("urllib.request.urlopen", return_value=io.BytesIO(raw)),
+            ):
+                offline.install("fr_en")
+            for name in offline.PACK_FILES:
+                self.assertEqual((target / name).read_text(), "new " + name)
+            self.assertEqual(list((root / "packs").iterdir()), [target])
+
+    def test_failed_activation_restores_the_incomplete_pack(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "packs/fr_en"
+            target.mkdir(parents=True)
+            (target / "model.bin").write_bytes(b"old partial")
+            staging = root / "staging"
+            staging.mkdir()
+            (staging / "new").write_bytes(b"new")
+            original_rename = Path.rename
+
+            def fail_staging(source, destination):
+                if source == staging:
+                    raise OSError("simulated activation failure")
+                return original_rename(source, destination)
+
+            with (
+                patch.object(offline, "ROOT", root),
+                patch.object(Path, "rename", new=fail_staging),
+                self.assertRaisesRegex(OSError, "simulated"),
+            ):
+                offline._activate(staging, "fr_en")
+            self.assertEqual((target / "model.bin").read_bytes(), b"old partial")
+            self.assertEqual(list((root / "packs").iterdir()), [target])
+
+    def test_activation_does_not_replace_a_complete_pack(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "packs/fr_en"
+            for name in offline.PACK_FILES:
+                path = target / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"old complete")
+            staging = root / "staging"
+            staging.mkdir()
+            with patch.object(offline, "ROOT", root):
+                offline._activate(staging, "fr_en")
+            for name in offline.PACK_FILES:
+                self.assertEqual((target / name).read_bytes(), b"old complete")
+            self.assertTrue(staging.exists())
 
     def test_long_line_does_not_truncate(self):
         tokenizer = Mock()
