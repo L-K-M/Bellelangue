@@ -1,6 +1,8 @@
 import hashlib
 import io
+import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -67,15 +69,52 @@ class OfflineTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(offline, "ROOT", Path(folder)),
             patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
-            patch("bellelangue.offline.subprocess.run"),
+            patch("bellelangue.offline._run_command", return_value=True) as run,
         ):
             offline.PYTHON.parent.mkdir(parents=True)
             offline.PYTHON.touch()
             self.assertFalse(offline.runtime_ready())
-            offline.prepare_runtime()
+            self.assertTrue(offline.prepare_runtime())
+            self.assertEqual(run.call_count, 3)
             self.assertTrue(offline.runtime_ready())
             with patch.object(offline, "ENGINE", ("different",)):
                 self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_install_can_be_cancelled_without_writing_stamp(self):
+        messages = []
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch("bellelangue.offline._run_command", return_value=False),
+        ):
+            self.assertFalse(
+                offline.prepare_runtime(messages.append, cancelled=lambda: True)
+            )
+            self.assertEqual(messages, ["Preparing the offline engine…"])
+            self.assertFalse((Path(folder) / "runtime/requirements").exists())
+            self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_stamp_write_removes_temporary_file_on_failure(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch("bellelangue.offline.os.replace", side_effect=OSError("disk full")),
+        ):
+            with self.assertRaises(OSError):
+                offline._write_runtime_stamp()
+            self.assertEqual(list((Path(folder) / "runtime").iterdir()), [])
+
+    def test_long_runtime_command_stops_when_cancelled(self):
+        deadline = time.monotonic() + 0.2
+        started = time.monotonic()
+        stopped = offline._run_command(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            cancelled=lambda: time.monotonic() >= deadline,
+            timeout=5,
+        )
+        self.assertFalse(stopped)
+        self.assertLess(time.monotonic() - started, 4)
 
     def test_routes(self):
         self.assertEqual(offline.route("de", "fr"), ["de_en", "en_fr"])

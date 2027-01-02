@@ -231,8 +231,10 @@ class Preferences(Adw.Dialog):
 
         def install():
             if pair is None:
-                GLib.idle_add(progress, "Updating the offline engine…")
-                offline.prepare_runtime()
+                offline.prepare_runtime(
+                    lambda message: GLib.idle_add(progress, message, True),
+                    cancel.is_set,
+                )
             else:
                 offline.install(pair, lambda *args: GLib.idle_add(progress, *args), cancel.is_set)
 
