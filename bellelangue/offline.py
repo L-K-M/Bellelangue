@@ -34,6 +34,20 @@ def installed(pair):
     return PYTHON.exists() and (ROOT / "packs" / pair / "model/model.bin").exists()
 
 
+def remove(pair):
+    """Rename first, so that an interrupted removal never leaves half a pack."""
+    if pair not in PAIRS:
+        raise ValueError("Choose a language pack.")
+    packs = ROOT / "packs"
+    try:
+        with tempfile.TemporaryDirectory(dir=packs) as trash:
+            (packs / pair).rename(Path(trash) / pair)
+    except FileNotFoundError:
+        return
+    except OSError:
+        raise ValueError("Couldn’t remove the language pack. Check its folder permissions.") from None
+
+
 def label(pair):
     return " → ".join(LANGUAGES[c] for c in pair.split("_"))
 

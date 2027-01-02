@@ -62,6 +62,25 @@ class OfflineTests(unittest.TestCase):
             unpack.assert_not_called()
             prepare.assert_not_called()
 
+    def test_remove_pack(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(__file__)),
+        ):
+            for pair in ("fr_en", "de_en"):
+                model = Path(folder) / "packs" / pair / "model/model.bin"
+                model.parent.mkdir(parents=True)
+                model.write_bytes(b"model")
+            offline.remove("fr_en")
+            self.assertEqual([p.name for p in (Path(folder) / "packs").iterdir()], ["de_en"])
+            self.assertFalse(offline.installed("fr_en"))
+            self.assertTrue(offline.installed("de_en"))
+            offline.remove("fr_en")
+            for pair in ("..", "../runtime", ""):
+                with self.subTest(pair=pair), self.assertRaises(ValueError):
+                    offline.remove(pair)
+
     def test_runtime_stamp_matches_python_and_requirements(self):
         with (
             tempfile.TemporaryDirectory() as folder,
