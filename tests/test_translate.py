@@ -140,6 +140,56 @@ class ProviderTests(unittest.TestCase):
                 model.translate(settings, text, "dummy")
         send.assert_not_called()
 
+    def test_secret_filter_blocks_keys(self):
+        # The pieces are joined at run time so that the fixtures do not look
+        # like whole credentials to secret scanners on the way to the remote.
+        for text in (
+            "sk-abcdefghijklmn",
+            "ghp_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
+            "AKIAIOSFODNN7EXAMPLE",
+            "".join(("xox", "b-123456789012-123456789012-aBcDeFgHiJkLmNoPqRsTuVwX")),
+            "".join(("AI", "zaSyD-1234567890abcdefghijklmnopqrstuv")),
+            "".join(("sk_", "live_abcdefghij1234567890ABCD")),
+            "".join(("gs", "k_aB3dEfGhIjKlMnOpQrStUvWxYz0123456789aBcDeFgHiJkLmN")),
+            "".join(("ey", "JhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0")),
+            "-----BEGIN RSA PRIVATE KEY-----",
+            "Authorization: Bearer abc.def.ghi",
+            "api_key = hunter2",
+            "4111 1111 1111 1111",
+            "5500-0000-0000-0004",
+            "6eWGP4xkGXY4nttSt2JxkSSVDMf2h5M9",
+            "8e5bfd36c693030942b9dba03eeb9caf",
+            "https://example.org/download?key=6eWGP4xkGXY4nttSt2JxkSSVDMf2h5M9",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(model.contains_secret(text))
+
+    def test_secret_filter_allows_ordinary_text(self):
+        for text in (
+            "Donaudampfschifffahrtsgesellschaftskapitän",
+            "Supercalifragilisticexpialidocious",
+            "https://example.com/2024/03/a-very-long-article-title-about-something",
+            "https://example.com/search?q=hello+world&page=2",
+            "https://example.org/6eWGP4xkGXY4nttSt2JxkSSVDMf2h5M9/notes",
+            "commit 7293bdd1a2c3d4e5f60718293a4b5c6d7e8f9012",
+            "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "550e8400-e29b-41d4-a716-446655440000",
+            "1704182400000",
+            "+49 30 123456789",
+            "DE89 3704 0044 0532 0130 00",
+            "how-to-translate-a-very-long-sentence-in-gnome-shell-49",
+            "2024-01-01-2025-12-31-2026-03-04",
+            "The quick brown fox jumps over the lazy dog. 1234567890",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(model.contains_secret(text))
+
+    @patch("bellelangue.model.send")
+    def test_ordinary_text_reaches_a_remote_provider(self, send):
+        send.return_value = {"translations": [{"text": "Train", "detected_source_language": "DE"}]}
+        text = "https://example.com/2024/03/a-very-long-article-title-about-something"
+        self.assertEqual(model.translate(prefs("deepl", use_key=True), text, "dummy")["translation"], "Train")
+
     @patch("bellelangue.model.send")
     def test_no_malformed_or_truncated_results(self, send):
         settings = prefs("llama", model="test")
