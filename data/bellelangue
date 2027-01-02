@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share/bellelangue"
 if sys.argv[1:] in (["--selection"], ["--area"]):
     from bellelangue.worker import main
     sys.exit(main(sys.argv[1] == "--area"))
-if sys.argv[1:] in ([], ["--settings"]):
+if sys.argv[1:] in ([], ["--settings"], ["--edit"]):
     from bellelangue.desktop import main
     sys.exit(main())
-sys.exit("Usage: bellelangue [--settings | --selection | --area]")
+sys.exit("Usage: bellelangue [--settings | --edit | --selection | --area]")

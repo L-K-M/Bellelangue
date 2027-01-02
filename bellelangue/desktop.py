@@ -174,9 +174,27 @@ class Window(Adw.ApplicationWindow):
 
     def update_setup(self):
         self.setup.set_revealed(
-            self.prefs.provider == "offline"
-            and not any(offline.installed(pair) for pair in offline.PAIRS)
+            self.prefs.provider == "offline" and not any(offline.installed(pair) for pair in offline.PAIRS)
         )
+
+    def edit(self, request):
+        """Open text from the popup, for example to correct a recognised word."""
+        text = request.get("text")
+        if not isinstance(text, str) or self.get_visible_dialog():
+            return
+        self.stop()
+        for menu, choices, code in (
+            (self.source, self.sources, request.get("source")),
+            (self.target, self.targets, request.get("target")),
+        ):
+            if code in choices:
+                menu.set_selected(list(choices).index(code))
+        # Unlike set_text, this can be undone if it replaced something.
+        self.buffer.begin_user_action()
+        self.buffer.delete(*self.buffer.get_bounds())
+        self.buffer.insert(self.buffer.get_start_iter(), text)
+        self.buffer.end_user_action()
+        self.input.grab_focus()
 
     def configure(self, prefs):
         self.prefs = prefs
@@ -204,9 +222,7 @@ class Window(Adw.ApplicationWindow):
         self.go.set_sensitive(not empty)
         self.copy_original.set_sensitive(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
-        self.read_original.set_visible(
-            self.voice_available and not empty and self.source.get_selected() != 0
-        )
+        self.read_original.set_visible(self.voice_available and not empty and self.source.get_selected() != 0)
         self.output.set_label("")
         self.note.set_label("")
 
@@ -336,6 +352,30 @@ class Window(Adw.ApplicationWindow):
         self.input.grab_focus()
 
 
+def receive(stream, done):
+    """Read a request without blocking. Text never appears on the command line."""
+    data = bytearray()
+
+    def read(source, result):
+        try:
+            block = source.read_bytes_finish(result).get_data()
+        except GLib.Error:
+            return
+        data.extend(block)
+        if block and len(data) <= 65536:
+            source.read_bytes_async(16384, GLib.PRIORITY_DEFAULT, None, read)
+            return
+        try:
+            request = json.loads(data)
+        except (ValueError, RecursionError):
+            return
+        if isinstance(request, dict):
+            done(request)
+
+    if stream:
+        stream.read_bytes_async(16384, GLib.PRIORITY_DEFAULT, None, read)
+
+
 def main():
     app = Adw.Application(application_id=config.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
@@ -344,6 +384,8 @@ def main():
         window.present()
         if "--settings" in command.get_arguments():
             window.settings()
+        elif "--edit" in command.get_arguments():
+            receive(command.get_stdin(), window.edit)
         return 0
 
     app.connect("command-line", activate)
