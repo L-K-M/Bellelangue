@@ -3,12 +3,13 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from . import config, offline
 from .languages import LANGUAGES
@@ -23,6 +24,40 @@ def dropdown(title):
 
 def label(**props):
     return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **props)
+
+
+def extension_settings(backend=None):
+    """The key bindings of the extension, when its compiled schema can be read.
+
+    The Shell loads them from the extension's own folder. A Flatpak cannot see that
+    folder on the host and works with the documented defaults instead.
+    """
+    installed = Path.home() / ".local/share/gnome-shell/extensions" / config.UUID
+    for folder in (installed, Path("/usr/share/gnome-shell/extensions") / config.UUID):
+        schemas = folder / "schemas"
+        if (schemas / "gschemas.compiled").exists():
+            try:
+                source = Gio.SettingsSchemaSource.new_from_directory(
+                    str(schemas), Gio.SettingsSchemaSource.get_default(), False
+                )
+                schema = source.lookup("org.gnome.shell.extensions.bellelangue", False) if source else None
+                return Gio.Settings.new_full(schema, backend, None) if schema else None
+            except GLib.Error:
+                return None
+    return None
+
+
+def shortcut_label(accelerator):
+    """An accelerator as the README writes it: "<Super><Alt>t" is "Super + Alt + T"."""
+    # PyGObject returns (key, modifiers) or, with GTK 4.22, (parsed, key, modifiers).
+    key, modifiers = Gtk.accelerator_parse(accelerator)[-2:]
+    if not key:
+        return "Not set"
+    held = (Gdk.ModifierType.SUPER_MASK, Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.ALT_MASK, Gdk.ModifierType.SHIFT_MASK)
+    names = ["Super", "Ctrl", "Alt", "Shift"]
+    return " + ".join(
+        [name for flag, name in zip(held, names) if modifiers & flag] + [Gtk.accelerator_get_label(key, 0)]
+    )
 
 
 class Window(Adw.ApplicationWindow):
@@ -129,16 +164,25 @@ class Window(Adw.ApplicationWindow):
         self.set_size_request(320, 340)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 460sp"))
         rows = []
-        for title, keys, shortcut in (
-            ("Translate selected text", "<Super><Alt>t", "Super + Alt + T"),
-            ("Translate a screen area", "<Super><Alt><Shift>t", "Super + Alt + Shift + T"),
+        # People can change the two bindings. Show the ones that are in force, not the defaults.
+        self.bindings = extension_settings()
+        self.narrow = False
+        self.shortcut_rows = []
+        for title, key, default in (
+            ("Translate selected text", "bellelangue-selection", "<Super><Alt>t"),
+            ("Translate a screen area", "bellelangue-area", "<Super><Alt><Shift>t"),
         ):
             row = Adw.ActionRow(title=title)
-            keycaps = Gtk.ShortcutLabel(accelerator=keys, valign=Gtk.Align.CENTER)
+            keycaps = Gtk.ShortcutLabel(disabled_text="Not set", valign=Gtk.Align.CENTER)
             row.add_suffix(keycaps)
             narrow.add_setter(keycaps, "visible", False)
-            narrow.add_setter(row, "subtitle", shortcut)
             rows.append(row)
+            self.shortcut_rows.append((keycaps, row, key, default))
+            if self.bindings:
+                self.bindings.connect(f"changed::{key}", lambda *_: self.show_shortcuts())
+        narrow.connect("apply", lambda *_: self.set_narrow(True))
+        narrow.connect("unapply", lambda *_: self.set_narrow(False))
+        self.show_shortcuts()
         self.add_breakpoint(narrow)
         self.shortcuts = group(page, "GNOME shortcuts", *rows)
         self.shortcuts.set_header_suffix(self.enable)
@@ -153,6 +197,23 @@ class Window(Adw.ApplicationWindow):
             self.setup.set_title(str(exc))
             self.setup.set_revealed(True)
         self.input.grab_focus()
+
+    def set_narrow(self, narrow):
+        self.narrow = narrow
+        self.show_shortcuts()
+
+    def show_shortcuts(self):
+        for keycaps, row, key, default in self.shortcut_rows:
+            bindings = self.bindings.get_strv(key) if self.bindings else [default]
+            accelerator = bindings[0] if bindings else ""
+            text = shortcut_label(accelerator)
+            keycaps.set_accelerator(accelerator)
+            # Narrow windows spell the shortcut out; a keycap widget is then hidden.
+            row.set_subtitle(text if self.narrow else "")
+            keycaps.set_tooltip_text(", ".join(shortcut_label(binding) for binding in bindings) or text)
+            row.set_tooltip_text(
+                "The shortcut of the Bellelangue extension. Change it in GNOME Settings under Keyboard."
+            )
 
     def check_shell(self, enable=False):
         self.enable.set_sensitive(False)

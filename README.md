@@ -69,7 +69,7 @@ Flatpak updates the app separately from the host extension. For a new extension 
 2. Open **Settings**. Under **Language packs**, download a translation direction, for example **French → English**. Alternatively choose a provider. Choose your default target and click **Save**.
 3. Select “Bonjour, comment allez-vous ?” in another window and press **Super + Alt + T**. If the application doesn't share a selection, use the screen area shortcut.
 
-Check `gnome-extensions info bellelangue@lkmc.ch` if shortcuts do not work. The extension must be active. Check for conflicts in GNOME Keyboard settings. The desktop translator can run without the extension.
+Check `gnome-extensions info bellelangue@lkmc.ch` if shortcuts do not work. The extension must be active. Check for conflicts in GNOME Keyboard settings. To change a shortcut, use GNOME Settings or `gsettings set org.gnome.shell.extensions.bellelangue bellelangue-area "['<Control><Alt>a']"`. The desktop window shows the shortcuts in force. The desktop translator can run without the extension.
 
 ### Screen recognition
 
