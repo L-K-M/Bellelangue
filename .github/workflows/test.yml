@@ -28,7 +28,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
-            python3-pil python3-langdetect libglib2.0-dev-bin desktop-file-utils appstream nodejs
+            python3-pil python3-langdetect libglib2.0-bin desktop-file-utils appstream nodejs
 
       - name: Run the tests
         run: python3 -m unittest discover -s tests
