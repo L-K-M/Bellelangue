@@ -41,19 +41,40 @@ def run(text, pack):
 
     tokenizer = sentencepiece.SentencePieceProcessor(model_file=str(pack / "sentencepiece.model"))
     translator = ctranslate2.Translator(str(pack / "model"), device="cpu", intra_threads=4)
-    output = []
-    for line in text.splitlines():
+    lines = text.splitlines()
+    # Collect every segment across all lines, tagged with its line index, so one
+    # translate_batch call can batch consecutive segments instead of one call per
+    # line. Blank lines, line order and segment order are preserved.
+    line_segments = []
+    for line_index, line in enumerate(lines):
         sentences = re.split(r"(?<=[.!?])\s+", line.strip())
-        inputs = [s for sentence in sentences for s in segments(sentence, tokenizer)]
-        results = (
-            translator.translate_batch(
-                inputs, beam_size=3, max_batch_size=8, max_input_length=0, max_decoding_length=512
-            )
-            if inputs
-            else []
+        for sentence in sentences:
+            for piece in segments(sentence, tokenizer):
+                line_segments.append((line_index, piece))
+    results_by_line = [[] for _ in lines]
+    batch = []
+    batch_lines = []
+
+    def flush():
+        if not batch:
+            return
+        results = translator.translate_batch(
+            batch, beam_size=3, max_batch_size=8, max_input_length=0, max_decoding_length=512
         )
-        output.append(" ".join("".join(r.hypotheses[0]).replace("▁", " ").strip() for r in results))
-    return "\n".join(output)
+        for line_index, result in zip(batch_lines, results):
+            results_by_line[line_index].append(
+                "".join(result.hypotheses[0]).replace("▁", " ").strip()
+            )
+        batch.clear()
+        batch_lines.clear()
+
+    for line_index, piece in line_segments:
+        batch.append(piece)
+        batch_lines.append(line_index)
+        if len(batch) >= 8:
+            flush()
+    flush()
+    return "\n".join(" ".join(results_by_line[line_index]) for line_index in range(len(lines)))
 
 
 if __name__ == "__main__":
