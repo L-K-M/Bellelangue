@@ -1072,6 +1072,29 @@ The crux-alpha-free harness (#62) also established these details:
   of the area selector, real HiDPI and multi-monitor sessions, Flatpak and
   network providers remain unchecked.
 
+## Additional notes from the crux-alpha-free review
+
+No feature gap survived this pass beyond the items already listed above; the
+visual polish areas are covered by the open popup/desktop PRs. Two small
+behaviours are worth verifying after those PRs settle rather than fixing in
+isolation:
+
+- The desktop composer enables Translate for whitespace-only input because it
+  checks character count, then the worker rejects it. If #20/#52 do not already
+  cover this, base sensitivity on the stripped length.
+- The Settings gear and Ctrl+, silently do nothing while a translation is
+  pending. If #49 keeps that guard, explain it or let Settings open without
+  disturbing the request.
+
+Investigated and confirmed **not** bugs, to avoid re-investigation:
+`scripts/update-version` is only the spec/AppStream half of the external
+`lkm-release` flow, which owns Python and README versions; `http://localhost`
+is intentionally rejected in favour of 127.0.0.1; the worker's 65,536-byte
+text cap still exceeds the worst-case escaped JSON for 4,000 characters and
+its 32 MiB image cap matches the extension; `offline.unpack` is protected by
+both an exact-name allow-list and the pinned whole-archive checksum; and the
+release/signing scripts already verify the pinned key and signed indexes.
+
 ## Smaller items from the MiniMax-M4 review
 
 - **Shortcuts cannot be rebound in a UI.** The extension has no `prefs.js`, so
