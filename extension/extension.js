@@ -206,7 +206,11 @@ export default class Bellelangue extends Extension {
             return;
         const failed = {error: 'Couldn’t start Bellelangue. Check the installation.'};
         try {
-            const task = Gio.Subprocess.new([...this._launcher, image ? '--area' : '--selection'],
+            const launcher = [...this._launcher];
+            // Otherwise the sandbox goes on working after its launcher is killed.
+            if (this.metadata['bellelangue-flatpak'])
+                launcher.splice(2, 0, '--die-with-parent');
+            const task = Gio.Subprocess.new([...launcher, image ? '--area' : '--selection'],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
                 Gio.SubprocessFlags.STDERR_SILENCE);
             this._task = task;
