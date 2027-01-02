@@ -51,6 +51,20 @@ def selected(row, mapping):
     return list(mapping)[row.get_selected()]
 
 
+def _enable_extension_in_shell_settings():
+    source = Gio.SettingsSchemaSource.get_default()
+    if source is None or source.lookup("org.gnome.shell", True) is None:
+        return False
+    # Newly installed extensions are discovered at the next Shell startup.
+    shell = Gio.Settings.new("org.gnome.shell")
+    ids = shell.get_strv("enabled-extensions")
+    if config.UUID not in ids:
+        shell.set_strv("enabled-extensions", [*ids, config.UUID])
+    disabled = shell.get_strv("disabled-extensions")
+    shell.set_strv("disabled-extensions", [x for x in disabled if x != config.UUID])
+    return True
+
+
 def extension_status(enable=False):
     try:
 
@@ -71,13 +85,7 @@ def extension_status(enable=False):
         info = call("GetExtensionInfo")
         if not info:
             if enable:
-                # Newly installed extensions are discovered at the next Shell startup.
-                shell = Gio.Settings.new("org.gnome.shell")
-                ids = shell.get_strv("enabled-extensions")
-                if config.UUID not in ids:
-                    shell.set_strv("enabled-extensions", [*ids, config.UUID])
-                disabled = shell.get_strv("disabled-extensions")
-                shell.set_strv("disabled-extensions", [x for x in disabled if x != config.UUID])
+                _enable_extension_in_shell_settings()
             return "Sign out and back in so GNOME can load the Bellelangue extension."
         if enable and info.get("state") != 1:
             # The enable call starts loading the extension asynchronously.
@@ -86,9 +94,9 @@ def extension_status(enable=False):
             for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
                 sleep(delay)
                 info = call("GetExtensionInfo")
-                if info.get("state") == 1:
+                if info and info.get("state") == 1:
                     break
-        if info.get("state") == 1:
+        if info and info.get("state") == 1:
             return ""
         return "Enable Bellelangue in GNOME Extensions to use shortcuts."
     except GLib.Error:
