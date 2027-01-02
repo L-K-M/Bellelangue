@@ -9,6 +9,26 @@ from unittest.mock import Mock, patch
 from bellelangue import inference, offline
 
 
+class Process:
+    def __init__(self, polls=(0,), returncode=0):
+        self.polls = iter(polls)
+        self.returncode = returncode
+        self.terminated = False
+        self.killed = False
+
+    def poll(self):
+        return next(self.polls, self.returncode)
+
+    def terminate(self):
+        self.terminated = True
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+
+
 class OfflineTests(unittest.TestCase):
     def test_short_selection_uses_frequency_margin(self):
         words = {
@@ -62,20 +82,94 @@ class OfflineTests(unittest.TestCase):
             unpack.assert_not_called()
             prepare.assert_not_called()
 
+    def test_cancelled_runtime_never_starts_pack_download(self):
+        changes = []
+        cancelled = lambda: False
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "runtime_ready", return_value=False),
+            patch.object(offline, "prepare_runtime", return_value=False) as prepare,
+            patch("urllib.request.urlopen") as urlopen,
+        ):
+            offline.install("fr_en", lambda *args: changes.append(args), cancelled)
+            prepare.assert_called_once()
+            progress, passed_cancel = prepare.call_args.args
+            progress("Preparing the offline engine…")
+            self.assertEqual(changes[-1], ("Preparing the offline engine…", True))
+            self.assertIs(passed_cancel, cancelled)
+            urlopen.assert_not_called()
+
     def test_runtime_stamp_matches_python_and_requirements(self):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(offline, "ROOT", Path(folder)),
             patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
-            patch("bellelangue.offline.subprocess.run"),
+            patch(
+                "bellelangue.offline.subprocess.Popen",
+                side_effect=[Process(), Process(), Process()],
+            ) as popen,
         ):
             offline.PYTHON.parent.mkdir(parents=True)
             offline.PYTHON.touch()
             self.assertFalse(offline.runtime_ready())
-            offline.prepare_runtime()
+            messages = []
+            self.assertTrue(offline.prepare_runtime(messages.append))
             self.assertTrue(offline.runtime_ready())
+            self.assertEqual(
+                messages,
+                [
+                    "Creating the offline engine…",
+                    "Installing translation libraries…",
+                    "Checking the offline engine…",
+                ],
+            )
+            self.assertEqual(popen.call_count, 3)
             with patch.object(offline, "ENGINE", ("different",)):
                 self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_setup_can_be_cancelled(self):
+        checks = iter((False, True))
+        process = Process(polls=(None, None, None, None))
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch("bellelangue.offline.subprocess.Popen", return_value=process) as popen,
+        ):
+            offline.PYTHON.parent.mkdir(parents=True)
+            offline.PYTHON.touch()
+            self.assertFalse(offline.prepare_runtime(cancelled=lambda: next(checks)))
+            popen.assert_called_once()
+            self.assertTrue(process.terminated)
+            self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_failure_is_reported_without_stamp(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch(
+                "bellelangue.offline.subprocess.Popen",
+                return_value=Process(polls=(1,), returncode=1),
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "offline engine"):
+                offline.prepare_runtime()
+            self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_timeout_stops_process(self):
+        process = Process(polls=(None, None, None, None))
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch("bellelangue.offline.subprocess.Popen", return_value=process),
+            patch("bellelangue.offline.time.monotonic", side_effect=[0, 181]),
+        ):
+            with self.assertRaisesRegex(ValueError, "offline engine"):
+                offline.prepare_runtime()
+            self.assertTrue(process.terminated)
 
     def test_routes(self):
         self.assertEqual(offline.route("de", "fr"), ["de_en", "en_fr"])
