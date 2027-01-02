@@ -143,6 +143,24 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
             ) from None
 
 
+_DETECT_ALIASES = {"no": "nb", "zh-cn": "zh", "zh-tw": "zh"}
+
+
+def _detect_with_langdetect(text):
+    from langdetect import DetectorFactory, LangDetectException, detect_langs
+
+    DetectorFactory.seed = 0
+    try:
+        candidates = detect_langs(text)
+    except LangDetectException:
+        return ""
+    if not candidates:
+        return ""
+    best = max(candidates, key=lambda item: item.prob)
+    code = best.lang.lower()
+    return _DETECT_ALIASES.get(code, code.split("-")[0])
+
+
 def detect(text):
     # A statistical detector trained on prose struggles with isolated words.
     # The frequency lists live alongside the packs, never in system Python.
@@ -161,13 +179,7 @@ def detect(text):
         except (OSError, UnicodeError, subprocess.SubprocessError):
             # Older installations may have the translation engine alone.
             pass
-    from langdetect import DetectorFactory, LangDetectException, detect
-
-    DetectorFactory.seed = 0
-    try:
-        return detect(text)
-    except LangDetectException:
-        return ""
+    return _detect_with_langdetect(text)
 
 
 def route(source, target):
@@ -182,7 +194,14 @@ def route(source, target):
 
 def translate_offline(text, source, target):
     if source == "auto":
-        source = detect(text)
+        raw = detect(text)
+        lower = raw.lower() if isinstance(raw, str) else ""
+        source = _DETECT_ALIASES.get(lower, lower.split("-")[0])
+        if source in LANGUAGES and source not in OFFLINE:
+            raise ValueError(
+                f"This looks like {LANGUAGES[source]}, which isn’t supported by your offline packs. "
+                "Choose a source language or change providers."
+            )
         if source not in OFFLINE:
             raise ValueError("Couldn’t identify a supported language. Choose the source language.")
     pairs = route(source, target)
