@@ -19,6 +19,7 @@ PYTHON = ROOT / "runtime/bin/python"
 INFERENCE = Path(__file__).with_name("inference.py")
 ENGINE = ("ctranslate2==4.9.4", "sentencepiece==0.2.3", "wordfreq==3.1.1")
 PACK_FILES = ("sentencepiece.model", "model/model.bin", "model/config.json")
+VOCABULARY_FILES = ("model/shared_vocabulary.json", "model/shared_vocabulary.txt")
 PAIRS = {
     # Argos package version, download size (MB), SHA-256.
     "fr_en": ("1_9", 67, "3b3052fee6bb1e8e8e632a26a723eb2a2c7710dfe73ba61ffd9b83e85d4f14c1"),
@@ -32,9 +33,14 @@ PAIRS = {
 }
 
 
+def complete_pack(pack):
+    return all((pack / name).is_file() for name in PACK_FILES) and any(
+        (pack / name).is_file() for name in VOCABULARY_FILES
+    )
+
+
 def pack_installed(pair):
-    pack = ROOT / "packs" / pair
-    return all((pack / name).is_file() for name in PACK_FILES)
+    return complete_pack(ROOT / "packs" / pair)
 
 
 def installed(pair):
@@ -105,7 +111,7 @@ def unpack(archive, folder, checksum):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(item) as source, path.open("xb") as output:
                     shutil.copyfileobj(source, output)
-    if not all((folder / name).is_file() for name in PACK_FILES):
+    if not complete_pack(folder):
         raise ValueError("This pack is incomplete.")
 
 

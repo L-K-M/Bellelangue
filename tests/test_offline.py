@@ -14,7 +14,7 @@ class OfflineTests(unittest.TestCase):
     def complete_archive():
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as pack:
-            for name in offline.PACK_FILES:
+            for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                 pack.writestr("pack/" + name, "new " + name)
         return archive.getvalue()
 
@@ -104,6 +104,7 @@ class OfflineTests(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as pack:
             pack.writestr("pack/model/model.bin", b"weights")
             pack.writestr("pack/model/config.json", b"{}")
+            pack.writestr("pack/model/shared_vocabulary.json", b"{}")
             pack.writestr("pack/sentencepiece.model", b"tokens")
             pack.writestr("pack/../danger", b"untrusted")
             pack.writestr("pack/stanza/model.pt", b"unused")
@@ -126,7 +127,7 @@ class OfflineTests(unittest.TestCase):
             python.parent.mkdir(parents=True)
             python.touch()
             pack = root / "packs/fr_en"
-            for name in offline.PACK_FILES:
+            for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                 path = pack / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"present")
@@ -135,12 +136,19 @@ class OfflineTests(unittest.TestCase):
                 patch.object(offline, "PYTHON", python),
             ):
                 self.assertTrue(offline.installed("fr_en"))
-                for name in offline.PACK_FILES:
+                for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                     path = pack / name
                     path.unlink()
                     with self.subTest(missing=name):
                         self.assertFalse(offline.installed("fr_en"))
                     path.write_bytes(b"present")
+                current = pack / offline.VOCABULARY_FILES[0]
+                legacy = pack / offline.VOCABULARY_FILES[1]
+                current.unlink()
+                legacy.write_bytes(b"legacy")
+                self.assertTrue(offline.installed("fr_en"))
+                legacy.unlink()
+                self.assertFalse(offline.installed("fr_en"))
 
     def test_download_repairs_an_incomplete_pack(self):
         raw = self.complete_archive()
@@ -161,7 +169,7 @@ class OfflineTests(unittest.TestCase):
                 patch("urllib.request.urlopen", return_value=io.BytesIO(raw)),
             ):
                 offline.install("fr_en")
-            for name in offline.PACK_FILES:
+            for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                 self.assertEqual((target / name).read_text(), "new " + name)
             self.assertEqual(list((root / "packs").iterdir()), [target])
 
@@ -194,7 +202,7 @@ class OfflineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             target = root / "packs/fr_en"
-            for name in offline.PACK_FILES:
+            for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                 path = target / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"old complete")
@@ -202,7 +210,7 @@ class OfflineTests(unittest.TestCase):
             staging.mkdir()
             with patch.object(offline, "ROOT", root):
                 offline._activate(staging, "fr_en")
-            for name in offline.PACK_FILES:
+            for name in offline.PACK_FILES + offline.VOCABULARY_FILES[:1]:
                 self.assertEqual((target / name).read_bytes(), b"old complete")
             self.assertTrue(staging.exists())
 
