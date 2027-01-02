@@ -140,6 +140,30 @@ class ProviderTests(unittest.TestCase):
                 model.translate(settings, text, "dummy")
         send.assert_not_called()
 
+    def test_secrets_are_told_apart_from_ordinary_text(self):
+        for text in (
+            "To the bearer of this letter",
+            "bearer responsibilities",
+            "Kraftfahrzeug-Haftpflichtversicherungen",
+            "Rindfleischetikettierungsaufgabengesetz",
+            "2020 2021 2022 2023 2024",
+            "https://example.org/a-long-article-title-that-goes-on-and-on-2026",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(model.may_contain_secret(text))
+        for text in (
+            "4111 1111 1111 1111",
+            "4111-1111-1111-1111",
+            "Bearer abcdefgh12345",
+            "eyJhbGciOiJIUzI1NiJ9.e30.abc",
+            "0123456789abcdef0123456789abcdef01234567",
+            "3780b320-bdf3-4f05-aec8-d6d7fc6e2deb",
+            "wJalrXUtnFEMIbK7MDENGbPxRfiCYEXAMPLEKEY",
+            "token: hello",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(model.may_contain_secret(text))
+
     @patch("bellelangue.model.send")
     def test_no_malformed_or_truncated_results(self, send):
         settings = prefs("llama", model="test")
