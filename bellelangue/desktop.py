@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
-from . import config, offline
+from . import __version__, config, offline
 from .languages import LANGUAGES
 from .preferences import Preferences, background, extension_status, group, selected
 
@@ -25,6 +25,53 @@ def label(**props):
     return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **props)
 
 
+class ShortcutsDialog(Adw.Dialog):
+    def __init__(self):
+        super().__init__(title="Keyboard Shortcuts", content_width=440, content_height=520)
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        close = Gtk.Button(label="Close")
+        close.connect("clicked", lambda *_: self.close())
+        header.pack_end(close)
+        toolbar.add_top_bar(header)
+        page = Adw.PreferencesPage()
+        toolbar.set_content(page)
+        self.set_child(toolbar)
+        for title, shortcuts in (
+            (
+                "Bellelangue window",
+                (
+                    ("Translate typed text", "Ctrl + Enter"),
+                    ("Open Settings", "Ctrl + ,"),
+                    ("Close window", "Ctrl + W"),
+                    ("Quit Bellelangue", "Ctrl + Q"),
+                ),
+            ),
+            (
+                "GNOME desktop",
+                (
+                    ("Translate selected text", "Super + Alt + T"),
+                    ("Translate a screen area", "Super + Alt + Shift + T"),
+                ),
+            ),
+            (
+                "Translation popup",
+                (
+                    ("Copy translation", "Ctrl + C"),
+                    ("Cancel capture or close", "Esc"),
+                    ("Navigate controls", "Tab or arrow keys"),
+                    ("Choose the focused control", "Enter"),
+                    ("Scroll a long translation", "Page Up or Page Down"),
+                ),
+            ),
+        ):
+            group(
+                page,
+                title,
+                *(Adw.ActionRow(title=name, subtitle=keys) for name, keys in shortcuts),
+            )
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
@@ -35,9 +82,26 @@ class Window(Adw.ApplicationWindow):
         self.connect("close-request", self.stop)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar()
-        self.gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
-        self.gear.connect("clicked", self.settings)
-        bar.pack_end(self.gear)
+        self.menu = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Main menu")
+        self.menu.update_property([Gtk.AccessibleProperty.LABEL], ["Main menu"])
+        menu = Gio.Menu()
+        menu.append("Settings", "win.settings")
+        menu.append("Keyboard Shortcuts", "win.shortcuts")
+        menu.append("About Bellelangue", "win.about")
+        section = Gio.Menu()
+        section.append("Quit", "win.quit")
+        menu.append_section(None, section)
+        self.menu.set_menu_model(menu)
+        for name, callback in (
+            ("settings", self.settings),
+            ("shortcuts", self.show_shortcuts),
+            ("about", self.about),
+            ("quit", self.quit),
+        ):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", callback)
+            self.add_action(action)
+        bar.pack_end(self.menu)
         toolbar.add_top_bar(bar)
         self.setup = Adw.Banner(
             title="Download an offline pack or choose a provider.",
@@ -172,6 +236,29 @@ class Window(Adw.ApplicationWindow):
         dialog.connect("closed", lambda *_: self.update_setup())
         dialog.present(self)
 
+    def show_shortcuts(self, *_):
+        if not self.get_visible_dialog():
+            ShortcutsDialog().present(self)
+
+    def about(self, *_):
+        if self.get_visible_dialog():
+            return
+        dialog = Adw.AboutDialog(
+            application_name="Bellelangue",
+            application_icon=config.APP_ID,
+            developer_name="Bellelangue developers",
+            version=__version__,
+            website="https://github.com/L-K-M/Bellelangue",
+            issue_url="https://github.com/L-K-M/Bellelangue/issues",
+            license_type=Gtk.License.CUSTOM,
+            license="Bellelangue is released under the Unlicense.\nhttps://unlicense.org",
+            copyright="Bellelangue contributors",
+        )
+        dialog.present(self)
+
+    def quit(self, *_):
+        self.close()
+
     def update_setup(self):
         self.setup.set_revealed(
             self.prefs.provider == "offline"
@@ -278,7 +365,7 @@ class Window(Adw.ApplicationWindow):
             self.pending.force_exit()
             self.pending = None
         self.go.set_label("Translate")
-        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
+        for widget in (self.source, self.target, self.input, self.menu, self.read_original):
             widget.set_sensitive(True)
 
     def translate(self, *_):
@@ -295,7 +382,7 @@ class Window(Adw.ApplicationWindow):
         }
         self.result.set_visible(False)
         self.go.set_label("Stop")
-        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
+        for widget in (self.source, self.target, self.input, self.menu, self.read_original):
             widget.set_sensitive(False)
         try:
             self.pending = Gio.Subprocess.new(
@@ -351,6 +438,7 @@ def main():
         ("translate", "<Control>Return"),
         ("settings", "<Control>comma"),
         ("close", "<Control>w"),
+        ("quit", "<Control>q"),
     ):
         action = Gio.SimpleAction.new(name, None)
 
