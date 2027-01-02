@@ -3,10 +3,12 @@
 import hashlib
 import http.client
 import os
+import signal
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -46,14 +48,78 @@ def runtime_ready():
         return False
 
 
-def prepare_runtime():
-    options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
+def _stop_process(process):
+    for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 1)):
+        if process.poll() is not None:
+            return
+        try:
+            os.killpg(process.pid, sig)
+        except (PermissionError, ProcessLookupError):
+            try:
+                process.kill()
+            except ProcessLookupError:
+                return
+        try:
+            process.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def _run_command(args, cancelled=lambda: False, timeout=180):
+    process = subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + timeout
     try:
+        while process.poll() is None:
+            if cancelled():
+                _stop_process(process)
+                return False
+            if time.monotonic() >= deadline:
+                _stop_process(process)
+                raise subprocess.TimeoutExpired(args, timeout)
+            time.sleep(0.1)
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, args)
+        return True
+    finally:
+        if process.poll() is None:
+            _stop_process(process)
+            process.wait()
+
+
+def _write_runtime_stamp():
+    path = ROOT / "runtime/requirements"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent,
+        mode="w",
+        encoding="utf-8",
+        delete=False,
+    ) as file:
+        try:
+            file.write("\n".join([sys.implementation.cache_tag, *ENGINE]))
+            file.flush()
+            os.replace(file.name, path)
+        finally:
+            Path(file.name).unlink(missing_ok=True)
+
+
+def prepare_runtime(progress=lambda _: None, cancelled=lambda: False):
+    try:
+        progress("Preparing the offline engine…")
         # Re-running venv also repairs a partially installed interpreter.
-        subprocess.run(
-            [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
-        )
-        subprocess.run(
+        if not _run_command(
+            [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], cancelled
+        ):
+            return False
+        progress("Installing translation libraries…")
+        if not _run_command(
             [
                 PYTHON,
                 "-I",
@@ -65,16 +131,21 @@ def prepare_runtime():
                 "--only-binary=:all:",
                 *ENGINE,
             ],
-            check=True,
-            **options,
-        )
-        subprocess.run(
-            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], check=True, **options
-        )
-        (ROOT / "runtime/requirements").write_text(
-            "\n".join([sys.implementation.cache_tag, *ENGINE]), encoding="utf-8"
-        )
+            cancelled,
+        ):
+            return False
+        progress("Checking the offline engine…")
+        if not _run_command(
+            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], cancelled
+        ):
+            return False
+        if cancelled():
+            return False
+        _write_runtime_stamp()
+        return True
     except (OSError, subprocess.SubprocessError):
+        if cancelled():
+            return False
         raise ValueError(
             "Couldn’t install the offline engine. Check Python, pip and access to PyPI."
         ) from None
@@ -108,8 +179,9 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     packs = ROOT / "packs"
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not runtime_ready():
-        progress("Installing the offline engine…")
-        prepare_runtime()
+        progress("Installing the offline engine…", True)
+        if not prepare_runtime(progress, cancelled):
+            return
     if cancelled() or installed(pair):
         return
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
