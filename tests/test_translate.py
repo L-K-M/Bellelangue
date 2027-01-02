@@ -1,15 +1,13 @@
-import io
 import json
 import tempfile
 import threading
-import types
 import unittest
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from bellelangue import __version__, config, model, worker
+from bellelangue import config, model, worker
 from bellelangue.keys import keyring
 
 
@@ -256,36 +254,3 @@ class WorkerTests(unittest.TestCase):
         result = worker.process(json.dumps({"text": "a" * 4001}).encode())
         self.assertEqual(result["error"], "Select up to 4,000 characters.")
         translate.assert_not_called()
-
-    def test_main_validates_cli_arguments(self):
-        stderr = io.StringIO()
-        stdin = io.BytesIO(json.dumps({"text": "bonjour"}).encode())
-        stdout = io.StringIO()
-        with (
-            patch.object(worker.sys, "stderr", stderr),
-            patch.object(worker.sys, "stdin", types.SimpleNamespace(buffer=stdin)),
-            patch.object(worker.sys, "stdout", stdout),
-            patch.object(worker, "process", return_value={"translation": "hello"}) as proc,
-        ):
-            for bad in ([], ["--help"], ["--selection", "--area"], ["--unknown"]):
-                with self.subTest(argv=bad):
-                    stderr.seek(0)
-                    stderr.truncate(0)
-                    code = worker.main(bad)
-                    self.assertEqual(code, 2)
-                    self.assertIn("Usage:", stderr.getvalue())
-            proc.assert_not_called()
-
-            code = worker.main(["--selection"])
-            self.assertEqual(code, 0)
-            proc.assert_called_once()
-            self.assertFalse(proc.call_args.args[1])
-            self.assertEqual(json.loads(stdout.getvalue()), {"translation": "hello"})
-
-            stdin = io.BytesIO(b"png")
-            with patch.object(worker.sys, "stdin", types.SimpleNamespace(buffer=stdin)):
-                stdout.seek(0)
-                stdout.truncate(0)
-                code = worker.main(["--area"])
-            self.assertEqual(code, 0)
-            self.assertTrue(proc.call_args.args[1])

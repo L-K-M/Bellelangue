@@ -71,22 +71,10 @@ def process(data, image=False):
     return result
 
 
-USAGE = "Usage: bellelangue [--settings | --selection | --area]"
-
-
-def main(argv=None):
-    args = sys.argv[1:] if argv is None else list(argv)
-    if args == ["--selection"]:
-        image = False
-    elif args == ["--area"]:
-        image = True
-    else:
-        sys.stderr.write(USAGE + "\n")
-        return 2
+def main(image):
     limit = MAX_BYTES if image else 65536
     data = sys.stdin.buffer.read(limit + 1)
     result = (
         process(data, image) if len(data) <= limit else {"error": "Select a smaller area or less text."}
     )
     print(json.dumps(result))
-    return 0
