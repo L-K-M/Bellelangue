@@ -84,7 +84,7 @@ sudo dnf install tesseract-langpack-deu tesseract-langpack-fra
 sudo apt install tesseract-ocr-deu tesseract-ocr-fra
 ```
 
-Draw a tight rectangle around a line or paragraph. Low contrast, small text and complex layouts can cause mistakes. Review the original in the popup.
+Draw a tight rectangle around a line or paragraph. Two columns of text are read one after the other, and table rows stay whole. Low contrast, small text and complex layouts can cause mistakes. Review the original in the popup.
 
 ## Translation engines
 

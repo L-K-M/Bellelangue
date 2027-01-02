@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from bellelangue import ocr
+from tests.test_layout import page
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake image data"
 
@@ -112,7 +113,7 @@ class RecognizeTests(unittest.TestCase):
         arguments, kwargs = run.calls[-1]
         self.assertEqual(
             arguments,
-            ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"],
+            ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6", "-c", "tessedit_create_tsv=1"],
         )
         self.assertEqual(kwargs["input"], PNG)
         self.assertTrue(kwargs["capture_output"])
@@ -194,6 +195,16 @@ class RecognizeTests(unittest.TestCase):
         ):
             ocr.recognize(PNG, "eng")
         self.assertIn("not installed", str(caught.exception))
+
+    def test_two_columns_are_read_column_by_column(self):
+        # Word boxes from a capture with English on the left and German on the right.
+        left = ["The quick brown fox", "jumps over the lazy", "dog near the river."]
+        right = ["Ein schneller brauner", "Fuchs springt uber den", "Hund nahe dem Fluss."]
+        table = page(*zip(left, right), paragraph=False).replace("\n", "\r\n")
+        run = fake_run(b"eng\n", table.encode())
+        with mock.patch.object(ocr.subprocess, "run", run):
+            self.assertEqual(ocr.recognize(PNG, "eng"), "\n".join(left) + "\n\n" + "\n".join(right))
+        self.assertIn("tessedit_create_tsv=1", run.calls[-1][0])
 
     def test_text_output_from_str_stdout(self):
         run = fake_run(b"eng\n", "already text\n")

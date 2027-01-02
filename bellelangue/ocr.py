@@ -3,6 +3,8 @@
 import re
 import subprocess
 
+from . import layout
+
 
 def _run(args, image=None, timeout=15):
     try:
@@ -55,9 +57,18 @@ def recognize(png, language):
             raise ValueError(
                 f"Tesseract language '{code}' is missing. Installed languages include {installed[0]}."
             )
-    # Page segmentation mode 6 handles a single line or a uniform block of text.
-    output = _run(["stdin", "stdout", "-l", "+".join(codes), "--psm", "6"], bytes(png), timeout=30)
-    text = "\n".join(s.rstrip() for s in output.splitlines()).strip()
+    # Page segmentation mode 6 handles a single line or a uniform block of text. The word
+    # boxes let layout put two columns of prose back into reading order.
+    # The parameter, not the `tsv` config file, keeps this working without installed configs.
+    output = _run(
+        ["stdin", "stdout", "-l", "+".join(codes), "--psm", "6", "-c", "tessedit_create_tsv=1"],
+        bytes(png),
+        timeout=30,
+    )
+    found = layout.words(output)
+    text = (
+        layout.text(found) if found is not None else "\n".join(s.rstrip() for s in output.splitlines())
+    ).strip()
     if not text:
         raise ValueError("No text found. Capture a clearer area or choose another recognition language.")
     return text
