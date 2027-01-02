@@ -131,6 +131,7 @@ export default class Bellelangue extends Extension {
     _close() {
         this._sequence++;
         this._stopProcess();
+        this._clearCopyFeedback();
         this._state = null;
         this._copyButton = null;
         this._scroll = null;
@@ -303,6 +304,7 @@ export default class Bellelangue extends Extension {
         const sheet = this._popup;
         if (!this._state.busy)
             this._stopProcess();
+        this._clearCopyFeedback();
         this._copyButton = null;
         this._scroll = null;
         sheet.destroy_all_children();
@@ -419,10 +421,28 @@ export default class Bellelangue extends Extension {
 
     _copy(text, widget) {
         clipboard().set_text(St.ClipboardType.CLIPBOARD, text);
+        this._clearCopyFeedback();
         if (widget === this._copyButton)
             widget.label = 'Copied';
         else
             widget.child.icon_name = 'object-select-symbolic';
+        if (widget) {
+            this._copyReset = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+                this._copyReset = 0;
+                if (widget === this._copyButton)
+                    widget.label = 'Copy translation';
+                else
+                    widget.child.icon_name = 'edit-copy-symbolic';
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _clearCopyFeedback() {
+        if (this._copyReset) {
+            GLib.Source.remove(this._copyReset);
+            this._copyReset = 0;
+        }
     }
 
     _listen(widget, text, language, original = false) {
