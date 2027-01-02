@@ -17,7 +17,9 @@
   font-size: 1.22em;
   font-weight: 600;
 }
-.bl-error { color: #ffd9c7; }
+.bl-translation.bl-long { font-size: 1.08em; font-weight: 400; }
+.bl-error { color: #ffb4a1; }
+.bl-error-icon { color: #ffb4a1; padding-top: 3px; }
 .bl-row { spacing: 6px; }
 .bl-button {
   border-radius: 9px;
@@ -32,3 +34,23 @@
 .bl-button:active { background-color: #343438; }
 .bl-primary { background-color: #973756; }
 .bl-primary:hover { background-color: #ab4264; }
+
+/* Follow the desktop's light style. GNOME Shell itself is dark unless the
+   color scheme is "prefer-light", and so is this popup. */
+.bl-sheet.bl-light {
+  background-color: #fcfcfc;
+  color: #1f1f1f;
+  border: 1px solid rgba(0,0,0,0.14);
+  box-shadow: 0 5px 16px rgba(0,0,0,0.2);
+}
+.bl-light .bl-original { color: #5e5c64; }
+.bl-light .bl-note { color: #8a5a00; }
+.bl-light .bl-translation { border-top-color: rgba(0,0,0,0.14); }
+.bl-light .bl-error { color: #a51d2d; }
+.bl-light .bl-error-icon { color: #a51d2d; }
+.bl-light .bl-button { background-color: #e6e4e8; color: #1f1f1f; }
+.bl-light .bl-button:hover { background-color: #dad8dd; }
+.bl-light .bl-button:focus { border-color: #973756; }
+.bl-light .bl-button:active { background-color: #ceccd2; }
+.bl-light .bl-primary { background-color: #973756; color: #fff; }
+.bl-light .bl-primary:hover { background-color: #ab4264; }

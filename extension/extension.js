@@ -98,6 +98,8 @@ export default class Bellelangue extends Extension {
             : [this.path.startsWith(GLib.get_home_dir() + '/.local/')
                 ? GLib.get_home_dir() + '/.local/bin/bellelangue' : '/usr/bin/bellelangue'];
         this._keys = this.getSettings();
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this._interfaceSignal = this._interface.connect('changed::color-scheme', () => this._restyle());
         for (const name of ACTIONS) {
             Main.wm.addKeybinding('bellelangue-' + name, this._keys,
                 Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL,
@@ -116,7 +118,16 @@ export default class Bellelangue extends Extension {
         for (const [obj, id] of this._signals)
             obj.disconnect(id);
         this._close();
+        this._interface.disconnect(this._interfaceSignal);
+        this._interface = null;
         this._keys = null;
+    }
+
+    _restyle() {
+        if (!this._popup)
+            return;
+        const light = this._interface.get_string('color-scheme') === 'prefer-light';
+        this._popup.style_class = light ? 'bl-sheet bl-light' : 'bl-sheet';
     }
 
     _stopProcess() {
@@ -312,6 +323,7 @@ export default class Bellelangue extends Extension {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         sheet.width = Math.min(408 * scale, area.width - 20 * scale);
         const limit = Math.min(320, Math.max(80, area.height / scale - 168));
+        this._restyle();
         const top = new St.BoxLayout({style_class: 'bl-row'});
         sheet.add_child(top);
         const content = column('bl-content');
@@ -377,8 +389,11 @@ export default class Bellelangue extends Extension {
             for (const child of controls(original))
                 child.y_align = Clutter.ActorAlign.START;
             content.add_child(original);
-            if (state.translation)
-                content.add_child(paragraph(state.translation, 'bl-translation'));
+            if (state.translation) {
+                // A short result reads well in bold; a paragraph does not.
+                const brief = [...state.translation].length <= 120 && !state.translation.includes('\n');
+                content.add_child(paragraph(state.translation, brief ? 'bl-translation' : 'bl-translation bl-long'));
+            }
             if (state.note)
                 content.add_child(paragraph(state.note, 'bl-note'));
         } else {
@@ -387,8 +402,13 @@ export default class Bellelangue extends Extension {
                 top.add_child(settings);
         }
         top.add_child(close);
-        if (state.error && !pick)
-            content.add_child(paragraph(state.error, 'bl-error'));
+        if (state.error && !pick) {
+            const error = new St.BoxLayout({style_class: 'bl-row bl-error-row'});
+            error.add_child(new St.Icon({icon_name: 'dialog-warning-symbolic', icon_size: 16,
+                style_class: 'bl-error-icon', y_align: Clutter.ActorAlign.START}));
+            error.add_child(paragraph(state.error, 'bl-error'));
+            content.add_child(error);
+        }
         if (!state.busy) {
             const scroll = this._scroll = scrollable(content, limit);
             sheet.add_child(scroll);
