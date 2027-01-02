@@ -58,12 +58,36 @@ These are implemented but not merged:
 - [#38](https://github.com/L-K-M/Bellelangue/pull/38): write the offline runtime
   stamp atomically and make Python-venv, pip and import setup cancellable with
   phase progress.
+- [#21](https://github.com/L-K-M/Bellelangue/pull/21): collapse keyboard
+  shortcuts into an expander and keep the desktop translation above the fold.
+- [#23](https://github.com/L-K-M/Bellelangue/pull/23): render desktop translations
+  as readable body text and distinguish notes from provider errors.
+- [#25](https://github.com/L-K-M/Bellelangue/pull/25): raise the desktop minimum
+  width to avoid Adwaita overflow, reset copy feedback, and name icon-only
+  controls.
+- [#28](https://github.com/L-K-M/Bellelangue/pull/28): keep offline language
+  packs visible with every provider and explain immediate downloads.
+- [#39](https://github.com/L-K-M/Bellelangue/pull/39): use GNOME Shell theme
+  classes for the popup, improve long-text typography, focus a named control,
+  and reset copy feedback.
+- [#41](https://github.com/L-K-M/Bellelangue/pull/41): skip the word-frequency
+  subprocess for offline sentences outside its one-to-eight-word range.
+- [#45](https://github.com/L-K-M/Bellelangue/pull/45): add a pinned search field,
+  live language filtering, Enter selection, and Escape back-navigation to the
+  Shell picker.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
 overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
 implementation and preserve tests or accessibility details from both sides.
 In `ocr.recognize` from #10, also pass `run=process.run` from #15.
+
+The seven pull requests from the 4.1-Flash review add overlaps to resolve
+deliberately: #21, #23 and #25 all touch `desktop.py` and overlap #20, #31,
+#35 and #37; #28 overlaps #36; #41 overlaps the offline-detection note below;
+and #39 and #45 both touch the popup and overlap each other as well as #26,
+#29, #30 and #32. Keep the more complete behaviour, preserve the explicit
+accessible names and focus handling, and retain tests from each branch.
 
 ## Correctness and recovery
 
@@ -160,6 +184,16 @@ when `Retry-After` is a short, valid integer; never echo a body, arbitrary
 header, credential or endpoint. Keep retries manual for paid translations.
 Cover discovery and translation requests with a local HTTP fixture, including
 malformed and oversized headers.
+
+### Mark the current model and keep picker state
+
+The Models popover does not mark which catalog entry currently matches the
+editable Model ID, and a successful model list can replace the visible list
+while leaving the user unsure what is selected. Mark the current model with a
+check or selected state when it is present, keep the typed ID intact when a
+refresh fails, and expose loading, empty-catalog and error states beside the
+refresh action. Test custom endpoints, empty catalogs and a changed API key
+without contacting a real provider.
 
 ### Coordinate offline pack installation across app instances
 
@@ -275,7 +309,8 @@ explicit shortcuts for Copy original and Listen, and document them with the
 existing shortcut table. Leave Ctrl+C alone when focus is inside the language
 search or another editable field, and keep normal TextView copy behavior in the
 desktop window. Test the shortcuts in the popup, search entry and empty/error
-states.
+states. #26 and #45 keep Ctrl+C local to the search field; the explicit
+original-copy and listen shortcuts remain future work.
 
 ### Phrase rehearsal
 
@@ -288,8 +323,8 @@ Validate demand before adding permanent controls.
 
 - **Session-only recent directions:** reduce repeated visual hunting in the
   37-language list without persisting text or cross-session history. A search
-  field is the lower-risk first experiment; keep arrows, Enter, Escape and
-  focus restoration intact.
+  field is open in #26 and #45; after it lands, consider a session-only recent
+  group while keeping arrows, Enter, Escape and focus restoration intact.
 - **Offline readiness summary:** show whether the current direction is ready,
   which runtime and packs are installed, and what is missing. Distinguish
   installed from usable; avoid a permanent green status badge.
@@ -349,6 +384,9 @@ come from iso-codes.
   shows none now. `docs/selection.png` and `docs/capture.png` can be used from a
   tagged address.
 - Remember the size of the window.
+- Add an About action with the version, shortcut reference, project link and a
+  plain statement of when text leaves the device. Keep it read-only and
+  native; do not turn it into a marketing page.
 
 ### Keep delight subordinate to the translation
 
@@ -385,9 +423,12 @@ updates, and verify that closing the popup releases its models.
 
 ### Short-text detection latency
 
-`offline.detect()` starts the private Python runtime and imports `wordfreq` for
-every selection of up to 128 characters, with a five-second timeout. This can
-dominate the most common single-word and short-phrase use case.
+Before #41, `offline.detect()` started the private Python runtime and imported
+`wordfreq` for every selection of up to 128 characters, with a five-second
+timeout. #41 limits that subprocess to one-to-eight-word selections, where the
+frequency margin can actually decide; longer sentences go straight to the
+in-process detector before the engine starts. The remaining single-word and
+short-phrase path can still dominate the look-up.
 
 Measure cold detection before changing the architecture. A small in-memory
 cache for identical short strings is lower risk than a persistent worker, but
@@ -411,15 +452,18 @@ dark and mixed captures. Compare accuracy and runtime before adding another
 pass; never run multiple full-image OCR passes unconditionally. Preserve the
 existing image limits and in-memory handling.
 
-### Theme work needs a real Shell appearance comparison
+### Theme work needs high-contrast and real-Shell verification
 
 A simple replacement of the popup's fixed colors with St theme color names
 was prototyped but not shipped. The available headless Shell kept rendering
 the popup in a dark palette even when its panel and requested GTK theme were
-light, so the experiment did not prove an improvement. Preserve the current
-warm dark identity until a real GNOME session can compare light, dark and
-high-contrast appearances, including focus and text contrast. Do not infer
-theme correctness from a successful CSS parse or from GTK alone.
+light, so the experiment did not prove an improvement. #39 takes the stricter
+route of reusing GNOME Shell's own popup, sheet and button classes. It rendered
+light and dark popup surfaces and system-accent focus in the headless Shell;
+the surrounding panel remained dark. A real GNOME session still needs to
+compare #39 with the warm-dark alternative in high contrast, at 200% text
+scaling, and with RTL text before selecting one direction. Do not infer theme
+correctness from a successful CSS parse or from GTK alone.
 
 ## Verification still needed
 
@@ -469,6 +513,18 @@ fixtures synthetic and local.
 - PR #38 added three runtime tests, bringing that branch to 57 passing tests;
   one test cancels a real long-running child process, and another verifies that
   cancellation never writes the runtime readiness stamp.
+- PRs #21, #23 and #25 rendered the desktop window at 558×552 and 340×420 in
+  light and dark themes, including populated, error and narrow states; #25
+  exercised copy-feedback reset and eliminated the Adwaita width warning.
+- PR #28 rendered Settings with offline and remote providers and confirmed the
+  Offline language packs section remains reachable in both.
+- PR #39 rendered normal, long, error, language-list and copy states in light
+  and dark Shell themes, verified light-theme system accent and named focus,
+  and reset copy confirmation after 1.8 seconds.
+- PR #41 added a regression test for the one-to-eight-word detector boundary;
+  PR #45 drove the real extension search entry through a virtual keyboard,
+  verified live filtering, Enter selection and Escape back-navigation, and
+  confirmed Ctrl+C remains local to the search field.
 
 ## Offline multi-line performance
 
