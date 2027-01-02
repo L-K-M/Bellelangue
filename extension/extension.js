@@ -1,3 +1,4 @@
+import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -42,6 +43,18 @@ function languageButton(name, description, callback) {
     const row = new St.BoxLayout({style_class: 'bl-row'});
     row.add_child(new St.Label({text: name, y_align: Clutter.ActorAlign.CENTER}));
     row.add_child(new St.Icon({icon_name: 'pan-down-symbolic', icon_size: 12}));
+    widget.child = row;
+    return widget;
+}
+
+function choiceButton(name, checked, callback) {
+    const widget = button(name, callback, '', 'bl-choice');
+    const row = new St.BoxLayout({x_expand: true});
+    row.add_child(new St.Label({text: name, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+    if (checked) {
+        row.add_child(new St.Icon({icon_name: 'object-select-symbolic', icon_size: 16}));
+        widget.add_accessible_state(Atk.StateType.CHECKED);
+    }
     widget.child = row;
     return widget;
 }
@@ -132,6 +145,7 @@ export default class Bellelangue extends Extension {
         this._sequence++;
         this._stopProcess();
         this._state = null;
+        this._choices = null;
         this._copyButton = null;
         this._scroll = null;
         if (this._selector) {
@@ -273,6 +287,8 @@ export default class Bellelangue extends Extension {
                     adj.value += (key === Clutter.KEY_Page_Down ? 1 : -1) * adj.page_size;
                     return Clutter.EVENT_STOP;
                 }
+                if (this._choices && this._jump(event))
+                    return Clutter.EVENT_STOP;
                 if (event.has_control_modifier() && event.get_key_symbol() === Clutter.KEY_c &&
                     this._state?.translation) {
                     this._copy(this._state.translation, this._copyButton);
@@ -299,12 +315,36 @@ export default class Bellelangue extends Extension {
         this._draw();
     }
 
+    /** Typing goes to the language with that name. The same letter again goes to the next one. */
+    _jump(event) {
+        const key = event.get_key_symbol();
+        const letter = String.fromCodePoint(Clutter.keysym_to_unicode(key) || 32).toLowerCase();
+        let found = {[Clutter.KEY_Home]: this._choices[0], [Clutter.KEY_End]: this._choices.at(-1)}[key];
+        if (!found) {
+            if (event.has_control_modifier() || !/\p{L}/u.test(letter))
+                return false;
+            const now = GLib.get_monotonic_time();
+            const typed = this._typed && now - this._typed.time < 1000000 ? this._typed.text + letter : letter;
+            this._typed = {text: typed, time: now};
+            const matches = text => this._choices.filter(c => c.accessible_name.toLowerCase().startsWith(text));
+            [found] = matches(typed);
+            if (!found && [...typed].every(c => c === letter)) {
+                const same = matches(letter);
+                found = same[(same.indexOf(global.stage.key_focus) + 1) % same.length];
+            }
+        }
+        found?.grab_key_focus();
+        return true;
+    }
+
     _draw(pick = '', restore = '') {
         const sheet = this._popup;
         if (!this._state.busy)
             this._stopProcess();
         this._copyButton = null;
         this._scroll = null;
+        this._choices = null;
+        this._typed = null;
         sheet.destroy_all_children();
         const state = this._state;
         const voiceAvailable = GLib.file_test('/usr/bin/espeak-ng', GLib.FileTest.IS_EXECUTABLE);
@@ -325,10 +365,13 @@ export default class Bellelangue extends Extension {
             top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
             top.add_child(paragraph(pick === 'source' ? 'Translate from' : 'Translate into', 'bl-heading'));
             const languages = pick === 'source' ? {auto: 'Detect language', ...state.languages} : state.languages;
+            content.add_style_class_name('bl-choices');
+            this._choices = [];
             for (const [code, name] of Object.entries(languages)) {
-                const choice = button(name, () => this._translate({
+                const choice = choiceButton(name, code === state[pick], () => this._translate({
                     text: state.text, source: state.source, target: state.target, [pick]: code,
-                }), '', code === state[pick] ? 'bl-primary' : '');
+                }));
+                this._choices.push(choice);
                 content.add_child(choice);
                 if (code === state[pick])
                     focus = choice;
