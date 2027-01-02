@@ -44,6 +44,53 @@ def api_headers(settings, key, *, discovery=False):
     return headers
 
 
+def safe_retry_after(value):
+    """Return a short integer Retry-After delta in seconds, else None.
+
+    HTTP dates, huge values and malformed headers are ignored so a provider
+    header can never inject arbitrary text into the user-facing message or
+    make the client wait on an untrusted deadline.
+    """
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not re.fullmatch(r"[0-9]{1,4}", value):
+        return None
+    seconds = int(value)
+    return seconds if 1 <= seconds <= 120 else None
+
+
+def http_error_message(status, retry_after=None, *, discovery=False):
+    status = int(status)
+    wait = safe_retry_after(retry_after)
+    # Waiting helps for throttling or temporary outages, not for a bad key.
+    suffix = (
+        f" Try again in about {wait} seconds."
+        if wait is not None and status in (429, 503)
+        else ""
+    )
+    if discovery:
+        if status in (401, 403):
+            return f"Couldn’t load models (HTTP {status}). Check the API key and API address.{suffix}"
+        if status == 429:
+            return f"Couldn’t load models (HTTP {status}): the provider’s rate limit was reached.{suffix}"
+        if 500 <= status < 600:
+            return f"Couldn’t load models (HTTP {status}): the provider is temporarily unavailable."
+        return f"Couldn’t load models (HTTP {status}). Check the API address and key."
+    if status in (401, 403):
+        return (
+            f"The provider rejected the API key or its permissions (HTTP {status}). "
+            "Check the key, plan and model access in Settings."
+        )
+    if status == 402:
+        return f"The provider reports a billing or quota problem (HTTP {status}). Check your account."
+    if status == 429:
+        return f"The provider’s rate limit was reached (HTTP {status}). Wait a moment and try again.{suffix}"
+    if 500 <= status < 600:
+        return f"The provider had a server error (HTTP {status}). Try again later."
+    return f"Provider returned HTTP {status}. Check the model ID, API address, key and quota."
+
+
 def send(url, path, headers, body=None, cancelled=lambda: False):
     discovery = body is None
     limit = MAX_CATALOG if discovery else MAX_REPLY
@@ -58,12 +105,10 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             conn.request("POST", path, json.dumps(body).encode(), headers)
         response = conn.getresponse()
         if response.status != 200:
-            if discovery:
-                raise ValueError(
-                    f"Couldn’t load models (HTTP {response.status}). Check the API address and key."
-                )
             raise ValueError(
-                f"Provider returned HTTP {response.status}. Check the model, API key and quota."
+                http_error_message(
+                    response.status, response.getheader("Retry-After"), discovery=discovery
+                )
             )
         raw = response.read(limit + 1)
         if len(raw) > limit:
