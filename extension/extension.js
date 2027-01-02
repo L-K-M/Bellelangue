@@ -12,6 +12,8 @@ import {GrabHelper} from 'resource:///org/gnome/shell/ui/grabHelper.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
 const ACTIONS = ['selection', 'area'];
+// The physical C key, for layouts without Latin letters.
+const KEYCODE_C = 54;
 const clipboard = () => St.Clipboard.get_default();
 
 function column(style) {
@@ -53,7 +55,7 @@ function controls(actor) {
 }
 
 function moveFocus(sheet, focus, key) {
-    const buttons = controls(sheet);
+    const buttons = controls(sheet).filter(b => b.can_focus);
     if (!buttons.includes(focus)) {
         buttons[0]?.grab_key_focus();
         return;
@@ -201,7 +203,16 @@ export default class Bellelangue extends Extension {
     _translate(request, image = null) {
         this._stopProcess();
         const seq = ++this._sequence;
-        this._show({busy: image ? 'Reading the screen…' : 'Translating…'});
+        const busy = image ? 'Reading the screen…' : 'Translating…';
+        // Keep the text in place when only a language changes.
+        if (this._state?.text && !image) {
+            const {error: _error, ...previous} = this._state;
+            const source = request.source ?? previous.source;
+            this._show({...previous, ...request, loading: busy,
+                detected: source === 'auto' ? previous.detected : source});
+        } else {
+            this._show({busy});
+        }
         if (seq !== this._sequence)
             return;
         const failed = {error: 'Couldn’t start Bellelangue. Check the installation.'};
@@ -257,7 +268,7 @@ export default class Bellelangue extends Extension {
                 if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(key)) {
                     const backwards = key === Clutter.KEY_ISO_Left_Tab ||
                         !!(event.get_state() & Clutter.ModifierType.SHIFT_MASK);
-                    const buttons = controls(popup);
+                    const buttons = controls(popup).filter(b => b.can_focus);
                     const index = buttons.indexOf(focus);
                     const next = backwards ? (index <= 0 ? buttons.length - 1 : index - 1)
                         : (index + 1) % buttons.length;
@@ -273,8 +284,10 @@ export default class Bellelangue extends Extension {
                     adj.value += (key === Clutter.KEY_Page_Down ? 1 : -1) * adj.page_size;
                     return Clutter.EVENT_STOP;
                 }
-                if (event.has_control_modifier() && event.get_key_symbol() === Clutter.KEY_c &&
-                    this._state?.translation) {
+                const copies = [Clutter.KEY_c, Clutter.KEY_C].includes(key) ||
+                    (key > 0xff && event.get_key_code() === KEYCODE_C);
+                if (event.has_control_modifier() && copies &&
+                    this._state?.translation && !this._state.loading) {
                     this._copy(this._state.translation, this._copyButton);
                     return Clutter.EVENT_STOP;
                 }
@@ -301,14 +314,19 @@ export default class Bellelangue extends Extension {
 
     _draw(pick = '', restore = '') {
         const sheet = this._popup;
-        if (!this._state.busy)
+        if (!this._state.busy && !this._state.loading)
             this._stopProcess();
         this._copyButton = null;
         this._scroll = null;
         sheet.destroy_all_children();
         const state = this._state;
         const voiceAvailable = GLib.file_test('/usr/bin/espeak-ng', GLib.FileTest.IS_EXECUTABLE);
-        const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
+        const [x, y, above] = this._anchor;
+        // The pointer may have moved on to another monitor in the meantime.
+        const monitor = Main.layoutManager.monitors.findIndex(m => x >= m.x && x < m.x + m.width &&
+            (above ?? y) >= m.y && (above ?? y) < m.y + m.height);
+        const area = Main.layoutManager.getWorkAreaForMonitor(
+            monitor < 0 ? global.display.get_current_monitor() : monitor);
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         sheet.width = Math.min(408 * scale, area.width - 20 * scale);
         const limit = Math.min(320, Math.max(80, area.height / scale - 168));
@@ -387,6 +405,8 @@ export default class Bellelangue extends Extension {
                 top.add_child(settings);
         }
         top.add_child(close);
+        if (state.loading && !state.translation)
+            content.add_child(paragraph(state.loading, 'bl-note'));
         if (state.error && !pick)
             content.add_child(paragraph(state.error, 'bl-error'));
         if (!state.busy) {
@@ -408,7 +428,17 @@ export default class Bellelangue extends Extension {
                 text: state.text, target: state.target, source: state.source,
             })));
         }
-        const [x, y, above] = this._anchor;
+        if (state.loading) {
+            for (const child of controls(sheet).filter(b => b !== close)) {
+                child.reactive = child.can_focus = false;
+                child.opacity = 110;
+            }
+            for (const child of content.get_children().flatMap(c => c instanceof St.Label ? [c] : c.get_children())) {
+                if (child.text !== state.loading)
+                    child.opacity = 110;
+            }
+            close.accessible_name = state.loading + ' Close';
+        }
         const height = sheet.get_preferred_height(sheet.width)[1];
         const bottom = area.y + area.height - 10 * scale;
         const topY = y + height + 10 * scale <= bottom ? y + 10 * scale : (above ?? y) - height - 10 * scale;
