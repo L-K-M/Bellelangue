@@ -69,14 +69,14 @@ class Window(Adw.ApplicationWindow):
         try:
             width, height = monitor_size()
         except (GLib.Error, AttributeError):
-            width, height = 0, 0
+            width = height = sys.maxsize  # no monitor known: no limit
         if size := last_size(width, height - 60):  # room for the panel
             self.set_default_size(*size)
         self.pending = None
         self.speech = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
-        self.connect("close-request", self.close)
+        self.connect("close-request", self.closing)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar()
         self.gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
@@ -316,7 +316,7 @@ class Window(Adw.ApplicationWindow):
         except GLib.Error:
             unavailable()
 
-    def close(self, *_):
+    def closing(self, *_):  # not "close": Ctrl+W needs the method GTK has under that name
         remember_size(self)
         self.stop()
 
