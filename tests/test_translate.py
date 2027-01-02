@@ -189,6 +189,22 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(translate.call_args.args[1], result["text"])
 
     @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate", return_value={})
+    def test_remove_invisible_formatting(self, translate, _):
+        for text, clean in (
+            ("\u2068Firefox\u2069 wird beendet", "Firefox wird beendet"),
+            ("\u202bשלום\u202c", "שלום"),
+            ("Ver\u00adspätung", "Verspätung"),
+            ("Seite eins\fSeite zwei", "Seite eins\nSeite zwei"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(worker.process(json.dumps({"text": text}).encode())["text"], clean)
+                self.assertEqual(translate.call_args.args[1], clean)
+        translate.reset_mock()
+        self.assertIn("error", worker.process(b'{"text": "a\\u0000b"}'))
+        translate.assert_not_called()
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
     @patch("bellelangue.worker.model.translate")
     def test_in_memory_image(self, translate, _):
         with patch("bellelangue.worker.read_image", return_value="selected") as read:

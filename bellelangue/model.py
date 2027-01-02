@@ -19,11 +19,18 @@ PRIVATE = re.compile(
     r"|\bbearer\s+\S+|\b[a-zA-Z0-9_-]{36,}\b|\b(?:\d[ -]?){13,19}\b",
     re.IGNORECASE,
 )
+# Direction marks surround names in many interfaces. Web pages hide soft hyphens in long words.
+INVISIBLE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u00ad\u200b]")
 INVALID = "The model returned an unreadable translation. Try another model."
 
 
 def normalize_lines(text):
     return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def plain_text(text):
+    """Clean up a selection. PDF files separate pages with a form feed."""
+    return INVISIBLE.sub("", normalize_lines(re.sub(r"[\v\f]", "\n", text)))
 
 
 def api_headers(settings, key, *, discovery=False):
@@ -211,7 +218,7 @@ def parse(protocol, data):
 
 def translate(settings, text, key=""):
     settings.validate()
-    text = normalize_lines(text)
+    text = plain_text(text)
     if not text.strip() or len(text) > LIMIT or BAD.search(text):
         raise ValueError("Select up to 4,000 characters of plain text.")
     if settings.provider == "offline":
@@ -228,7 +235,7 @@ def translate(settings, text, key=""):
         value, source, note = parse(settings.protocol, data)
     if not all(isinstance(item, str) for item in (value, source, note)):
         raise ValueError(INVALID)
-    value, note = normalize_lines(value), normalize_lines(note)
+    value, note = (INVISIBLE.sub("", normalize_lines(item)) for item in (value, note))
     if (
         any(BAD.search(item) for item in (value, source, note))
         or not value.strip()
