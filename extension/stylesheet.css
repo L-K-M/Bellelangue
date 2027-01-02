@@ -32,3 +32,6 @@
 .bl-button:active { background-color: #343438; }
 .bl-primary { background-color: #973756; }
 .bl-primary:hover { background-color: #ab4264; }
+.bl-choices { spacing: 1px; padding: 0 14px 0 5px; }
+.bl-choice { background-color: transparent; font-weight: normal; padding: 7px 10px; }
+.bl-choice:hover, .bl-choice:focus { background-color: #413f44; }
