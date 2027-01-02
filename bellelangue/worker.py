@@ -6,7 +6,7 @@ import struct
 import sys
 from dataclasses import replace
 
-from . import config, model, ocr, offline
+from . import config, model, ocr, offline, wrap
 from .keys import keyring
 from .languages import LANGUAGES
 
@@ -61,7 +61,8 @@ def process(data, image=False):
             raise ValueError("Select plain text without control characters.")
         result.update(text=text, source=prefs.source, target=prefs.target, languages=choices)
         token = keyring(prefs) if prefs.use_key else ""
-        result.update(model.translate(prefs, text, token))
+        # The original keeps its line breaks; an engine reads every line on its own.
+        result.update(model.translate(prefs, wrap.join(text), token))
     except ValueError as exc:
         result["error"] = str(exc)
     except Exception:  # noqa: BLE001 - Keep private input and credentials out of diagnostics.
