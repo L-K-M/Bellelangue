@@ -116,6 +116,7 @@ class OfflineTests(unittest.TestCase):
             "Das gilt z. B. für Kinder.",
             "Am 3. Mai ist geschlossen.",
             "Brot, Käse usw. gibt es hier.",
+            "« Viens ! » dit-il.",
             "J. S. Bach was born in Eisenach.",
         ):
             with self.subTest(line=line):

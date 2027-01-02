@@ -34,12 +34,15 @@ ABBREVIATIONS = set(
 def sentences(line):
     """Split at the end of sentences, not after "z. B.", "Dr." or "am 3. Mai"."""
     start = 0
-    for end in re.finditer(r"[.!?…][\"'”’»)\]]*\s+", line):
+    for end in re.finditer(r"[.!?…](?:\s?»|[\"'”’)\]])*\s+", line):
         following = line[end.end() : end.end() + 1]
+        if following.islower():
+            continue
         if line[end.start()] == ".":
             word = re.search(r"[^\W_]*$", line[start : end.start()]).group()
+            initial = len(word) == 1 and word != "I"
             ordinal = word.isdecimal() and len(word) < 3
-            if following.islower() or ordinal or (len(word) == 1 and word != "I") or word.lower() in ABBREVIATIONS:
+            if initial or ordinal or word.lower() in ABBREVIATIONS:
                 continue
         yield line[start : end.end()].strip()
         start = end.end()
