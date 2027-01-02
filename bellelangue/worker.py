@@ -39,6 +39,7 @@ def process(data, image=False):
         choices = offline.OFFLINE if prefs.provider == "offline" else LANGUAGES
         if image:
             text = read_image(data, prefs.ocr)
+            too_long = "That area contains too much text. Capture an area with at most 4,000 characters."
         else:
             try:
                 request = json.loads(data)
@@ -52,11 +53,12 @@ def process(data, image=False):
                 target=request.get("target", prefs.target),
                 source=request.get("source", prefs.source),
             ).validate()
+            too_long = "Select up to 4,000 characters."
         text = model.normalize_lines(text).strip()
         if not text:
             raise ValueError("Select text or press Super + Alt + Shift + T to capture an area.")
         if len(text) > model.LIMIT:
-            raise ValueError("Select up to 4,000 characters.")
+            raise ValueError(too_long)
         if model.BAD.search(text):
             raise ValueError("Select plain text without control characters.")
         result.update(text=text, source=prefs.source, target=prefs.target, languages=choices)

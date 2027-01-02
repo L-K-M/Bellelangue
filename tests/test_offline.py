@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bellelangue import inference, offline
+from bellelangue import __version__, inference, offline
 
 
 class OfflineTests(unittest.TestCase):
@@ -45,13 +45,19 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["input"], "Merci")
 
     def test_cancelled_pack_is_never_unpacked(self):
+        seen_user_agents = []
+
+        def fake_urlopen(request, timeout=None):
+            seen_user_agents.append(request.get_header("User-agent"))
+            return io.BytesIO(b"x" * 2_000_000)
+
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(offline, "ROOT", Path(folder)),
             patch.object(offline, "runtime_ready", return_value=True),
             patch.object(offline, "prepare_runtime") as prepare,
             patch.object(offline, "unpack") as unpack,
-            patch("urllib.request.urlopen", return_value=io.BytesIO(b"x" * 2_000_000)),
+            patch("urllib.request.urlopen", side_effect=fake_urlopen),
         ):
             changes = []
             offline.install(
@@ -59,6 +65,10 @@ class OfflineTests(unittest.TestCase):
             )
             self.assertIn("1 of 67 MB", changes[-1])
             self.assertFalse(list((Path(folder) / "packs").iterdir()))
+            self.assertEqual(
+                seen_user_agents,
+                [f"Bellelangue/{__version__} (+https://github.com/L-K-M/Bellelangue)"],
+            )
             unpack.assert_not_called()
             prepare.assert_not_called()
 

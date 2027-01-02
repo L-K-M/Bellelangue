@@ -179,6 +179,25 @@ class ProviderTests(unittest.TestCase):
                 [("/translate", {"q": "bonjour", "source": "auto", "target": "en", "format": "text"})],
             )
 
+    @patch("http.client.HTTPConnection")
+    def test_socket_timeout_names_timeout_for_translation_and_discovery(self, client):
+        client.return_value.getresponse.side_effect = TimeoutError("timed out")
+        with self.assertRaisesRegex(ValueError, "timed out waiting for the provider.*smaller model"):
+            model.translate(prefs("llama", model="test"), "Hallo")
+        client.return_value.close.assert_called_once()
+
+        client.reset_mock()
+        client.return_value.getresponse.side_effect = TimeoutError("timed out")
+        with self.assertRaisesRegex(ValueError, "Loading the model list timed out"):
+            model.list_models(prefs("llama", model="test"))
+        client.return_value.close.assert_called_once()
+
+        client.reset_mock()
+        client.return_value.getresponse.side_effect = ConnectionRefusedError("refused")
+        with self.assertRaisesRegex(ValueError, "Couldn’t reach the provider"):
+            model.translate(prefs("llama", model="test"), "Hallo")
+        client.return_value.close.assert_called_once()
+
 
 class WorkerTests(unittest.TestCase):
     @patch("bellelangue.worker.config.load", return_value=config.Settings())
@@ -218,3 +237,20 @@ class WorkerTests(unittest.TestCase):
     def test_image_limits(self):
         with self.assertRaises(ValueError):
             worker.read_image(b"\x89PNG\r\n\x1a\n" + b"\xff" * 16, "fra")
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate")
+    def test_oversized_capture_names_area_limit(self, translate, _):
+        with patch("bellelangue.worker.read_image", return_value="a" * 4001):
+            result = worker.process(b"png", image=True)
+        self.assertIn("area", result["error"].lower())
+        self.assertIn("4,000", result["error"])
+        self.assertNotIn("Select up to", result["error"])
+        translate.assert_not_called()
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate")
+    def test_oversized_selection_keeps_selection_message(self, translate, _):
+        result = worker.process(json.dumps({"text": "a" * 4001}).encode())
+        self.assertEqual(result["error"], "Select up to 4,000 characters.")
+        translate.assert_not_called()
