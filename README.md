@@ -24,6 +24,8 @@ Use the language buttons to correct the detected source or try another target. N
 
 The speaker beside the original reads it aloud once the source language is known. **Listen** reads the translation. Press the same control again to stop. These controls appear when eSpeak NG is installed and require a voice for that language. With Flatpak, use the GNOME popup for playback through the host.
 
+In the desktop window, use the swap button between the language menus to reverse the direction. Press Esc to cancel a translation or close the window.
+
 ## Install on GNOME
 
 Bellelangue requires **GNOME Shell 49–51**. Run `gnome-shell --version` to check. Choose one format from the [latest release](https://github.com/L-K-M/Bellelangue/releases/latest). The native installers include the GNOME Shell extension and enable this app’s signed GitHub update source. Install only from a trusted release. [Verify the downloads](docs/publishing.md#check-the-first-download) against primary fingerprint `D1D67D1FAC834831F2FF8742692A02F73F4CA2E8`.
