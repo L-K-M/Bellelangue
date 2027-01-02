@@ -143,46 +143,22 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
             ) from None
 
 
-OFFLINE_FALLBACK_MIN = 0.10
 _DETECT_ALIASES = {"no": "nb", "zh-cn": "zh", "zh-tw": "zh"}
 
 
-def _langdetect_probabilities(text):
+def _detect_with_langdetect(text):
     from langdetect import DetectorFactory, LangDetectException, detect_langs
 
     DetectorFactory.seed = 0
     try:
-        return detect_langs(text)
+        candidates = detect_langs(text)
     except LangDetectException:
-        return []
-
-
-def _select_offline_or_detected(candidates):
-    probs = {}
-    for item in candidates:
-        code = getattr(item, "lang", None)
-        prob = getattr(item, "prob", None)
-        if (
-            not isinstance(code, str)
-            or not isinstance(prob, (int, float))
-            or isinstance(prob, bool)
-            or prob != prob
-            or prob < 0
-        ):
-            continue
-        lower = code.lower()
-        base = _DETECT_ALIASES.get(lower, lower.split("-")[0])
-        if base in LANGUAGES:
-            probs[base] = max(probs.get(base, 0.0), float(prob))
-    if not probs:
         return ""
-    best_any = max(probs, key=probs.get)
-    offline_probs = [(prob, code) for code, prob in probs.items() if code in OFFLINE]
-    if offline_probs:
-        best_offline_prob, best_offline = max(offline_probs)
-        if best_offline_prob >= OFFLINE_FALLBACK_MIN:
-            return best_offline
-    return best_any
+    if not candidates:
+        return ""
+    best = max(candidates, key=lambda item: item.prob)
+    code = best.lang.lower()
+    return _DETECT_ALIASES.get(code, code.split("-")[0])
 
 
 def detect(text):
@@ -203,7 +179,7 @@ def detect(text):
         except (OSError, UnicodeError, subprocess.SubprocessError):
             # Older installations may have the translation engine alone.
             pass
-    return _select_offline_or_detected(_langdetect_probabilities(text))
+    return _detect_with_langdetect(text)
 
 
 def route(source, target):
@@ -218,7 +194,9 @@ def route(source, target):
 
 def translate_offline(text, source, target):
     if source == "auto":
-        source = detect(text)
+        raw = detect(text)
+        lower = raw.lower() if isinstance(raw, str) else ""
+        source = _DETECT_ALIASES.get(lower, lower.split("-")[0])
         if source in LANGUAGES and source not in OFFLINE:
             raise ValueError(
                 f"This looks like {LANGUAGES[source]}, which isn’t supported by your offline packs. "

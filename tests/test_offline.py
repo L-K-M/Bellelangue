@@ -119,110 +119,92 @@ class OfflineTests(unittest.TestCase):
         self.assertTrue(all(len(s) <= 200 for s in segments))
         self.assertEqual([item for segment in segments for item in segment], tokens)
 
-    def test_detect_prefers_supported_offline_language_at_ten_percent(self):
+    def test_detect_returns_most_likely_language_without_overriding_top_choice(self):
         candidates = [
             SimpleNamespace(lang="nl", prob=0.86),
-            SimpleNamespace(lang="fr", prob=0.14),
+            SimpleNamespace(lang="de", prob=0.14),
         ]
+        fake = SimpleNamespace(
+            DetectorFactory=SimpleNamespace(seed=None),
+            LangDetectException=ValueError,
+            detect_langs=lambda _text: candidates,
+        )
         with (
             patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+            patch.dict("sys.modules", {"langdetect": fake}),
         ):
-            self.assertEqual(offline.detect("Interdit de fumer"), "fr")
+            self.assertEqual(offline.detect("Interdit de fumer"), "nl")
+        self.assertEqual(fake.DetectorFactory.seed, 0)
 
-    def test_detect_keeps_dominant_offline_language(self):
+    def test_detect_keeps_top_offline_language(self):
         candidates = [
-            SimpleNamespace(lang="de", prob=0.72),
             SimpleNamespace(lang="en", prob=0.28),
+            SimpleNamespace(lang="de", prob=0.72),
         ]
+        fake = SimpleNamespace(
+            DetectorFactory=SimpleNamespace(seed=None),
+            LangDetectException=ValueError,
+            detect_langs=lambda _text: candidates,
+        )
         with (
             patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+            patch.dict("sys.modules", {"langdetect": fake}),
         ):
             self.assertEqual(offline.detect("ein normales Hotel"), "de")
 
-    def test_detect_returns_non_offline_language_when_no_offline_candidate_is_plausible(self):
-        candidates = [
-            SimpleNamespace(lang="nl", prob=0.98),
-            SimpleNamespace(lang="fr", prob=0.02),
-        ]
-        with (
-            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
-        ):
-            self.assertEqual(offline.detect("Interdit de fumer"), "nl")
-
-    def test_detect_normalizes_regional_tags_and_filters_unknown_codes(self):
-        candidates = [
-            SimpleNamespace(lang="zh-cn", prob=0.92),
-            SimpleNamespace(lang="en", prob=0.08),
-            SimpleNamespace(lang="tlh", prob=0.99),
-            SimpleNamespace(lang="ja", prob=float("nan")),
-            SimpleNamespace(lang="ko", prob=True),
-        ]
-        with (
-            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
-        ):
-            self.assertEqual(offline.detect("你好"), "zh")
-        regional_offline = [
-            SimpleNamespace(lang="fr-fr", prob=0.15),
-            SimpleNamespace(lang="nl", prob=0.85),
-        ]
-        with (
-            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=regional_offline),
-        ):
-            self.assertEqual(offline.detect("Interdit de fumer"), "fr")
-        norwegian = [SimpleNamespace(lang="no", prob=0.99)]
-        with (
-            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=norwegian),
-        ):
-            self.assertEqual(offline.detect("God morgen"), "nb")
-        candidates = [SimpleNamespace(lang="tlh", prob=0.99)]
-        with (
-            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
-            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
-        ):
-            self.assertEqual(offline.detect("unknown"), "")
-
-    def test_detect_langs_uses_deterministic_seed_and_handles_empty_or_error(self):
-        fake = SimpleNamespace(DetectorFactory=SimpleNamespace(seed=None), LangDetectException=ValueError)
-        seen = []
-
-        def detect_langs(text):
-            seen.append(fake.DetectorFactory.seed)
-            return [SimpleNamespace(lang="fr", prob=0.99)]
-
-        fake.detect_langs = detect_langs
-        with patch.dict("sys.modules", {"langdetect": fake}):
-            self.assertEqual(
-                offline._langdetect_probabilities("Bonjour tout le monde"),
-                [SimpleNamespace(lang="fr", prob=0.99)],
+    def test_detect_normalizes_regional_tags_and_norwegian_alias(self):
+        for raw, expected in (("zh-cn", "zh"), ("zh-tw", "zh"), ("no", "nb"), ("fr-fr", "fr")):
+            fake = SimpleNamespace(
+                DetectorFactory=SimpleNamespace(seed=None),
+                LangDetectException=ValueError,
+                detect_langs=lambda _text, code=raw: [SimpleNamespace(lang=code, prob=0.99)],
             )
-        self.assertEqual(seen, [0])
+            with (
+                self.subTest(raw=raw),
+                patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+                patch.dict("sys.modules", {"langdetect": fake}),
+            ):
+                self.assertEqual(offline.detect("sample"), expected)
 
-        def failing(text):
+    def test_detect_handles_empty_result_or_langdetect_error(self):
+        fake = SimpleNamespace(
+            DetectorFactory=SimpleNamespace(seed=None),
+            LangDetectException=ValueError,
+            detect_langs=lambda _text: [],
+        )
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.dict("sys.modules", {"langdetect": fake}),
+        ):
+            self.assertEqual(offline.detect("123"), "")
+
+        def failing(_text):
             raise ValueError("no features")
 
         fake.detect_langs = failing
-        with patch.dict("sys.modules", {"langdetect": fake}):
-            self.assertEqual(offline._langdetect_probabilities("123"), [])
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.dict("sys.modules", {"langdetect": fake}),
+        ):
+            self.assertEqual(offline.detect("123"), "")
 
     def test_translate_offline_names_unsupported_detected_language(self):
-        with (
-            patch.object(offline, "detect", return_value="nl"),
-            self.assertRaisesRegex(ValueError, "This looks like Dutch.*offline packs"),
-        ):
-            offline.translate_offline("Interdit de fumer", "auto", "en")
+        for code, name in (("nl", "Dutch"), ("lt", "Lithuanian"), ("ja", "Japanese"), ("no", "Norwegian")):
+            with (
+                self.subTest(code=code),
+                patch.object(offline, "detect", return_value=code),
+                self.assertRaisesRegex(ValueError, f"This looks like {name}.*offline packs"),
+            ):
+                offline.translate_offline("sample", "auto", "en")
 
-    def test_translate_offline_keeps_generic_message_when_language_unidentified(self):
-        with (
-            patch.object(offline, "detect", return_value=""),
-            self.assertRaisesRegex(ValueError, "Couldn’t identify a supported language"),
-        ):
-            offline.translate_offline("12345", "auto", "en")
+    def test_translate_offline_keeps_generic_message_when_language_unidentified_or_unlisted(self):
+        for code in ("", "tlh"):
+            with (
+                self.subTest(code=code),
+                patch.object(offline, "detect", return_value=code),
+                self.assertRaisesRegex(ValueError, "Couldn’t identify a supported language"),
+            ):
+                offline.translate_offline("12345", "auto", "en")
 
     def test_translate_offline_reports_detected_offline_target_language(self):
         with (
