@@ -96,6 +96,16 @@ These are implemented but not merged:
 - [#51](https://github.com/L-K-M/Bellelangue/pull/51): run Python compilation
   and the unit tests on pull requests and `main` pushes. This duplicates #27;
   keep the more complete workflow.
+- [#44](https://github.com/L-K-M/Bellelangue/pull/44): follow the desktop's light
+  style in the popup, set long translations in regular weight and mark errors
+  with a warning icon.
+- [#47](https://github.com/L-K-M/Bellelangue/pull/47): stop the secret filter
+  from rejecting long URLs, commit hashes, UUIDs, timestamps and long words.
+- [#53](https://github.com/L-K-M/Bellelangue/pull/53): read screen captures in
+  both polarities with confidence scoring, try sparse segmentation as a
+  fallback and report doubtful readings.
+- [#55](https://github.com/L-K-M/Bellelangue/pull/55): show names for 90 further
+  Tesseract language packs in Settings.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
@@ -122,6 +132,14 @@ The four follow-ups from the latest pass add more overlaps: #22 with #8 and
 anchor and complete language filtering, #49's module worker command and
 accessible copied/stop states, and #22's mocked cancellation tests when
 choosing the stronger implementation.
+
+The four pull requests from the MiniMax-M4 review add these overlaps: #44
+changes the popup's colours, long-text typography and error row, so it overlaps
+#39 and probably #26 and #43; #47 overlaps #17, since both reduce false alarms
+in the secret filter (keep the stricter token rule, the Luhn check and the
+tests from both); #53 overlaps #10 and #15 in `ocr.py` and `worker.py` and
+answers the OCR polarity item under Performance; #55 touches only
+`languages.py` and its test.
 
 ## Correctness and recovery
 
@@ -273,6 +291,34 @@ digest only after atomic activation, offer Update when the pin changes, and
 keep the old valid pack on download or activation failure. Coordinate this with
 the installation lock and #33 removal. Test upgrade, cancellation, corrupt
 metadata and two app instances.
+
+### Flatpak: the Shell settings schema may be missing
+
+`preferences.extension_status()` reads `org.gnome.shell` `enabled-extensions`
+with `Gio.Settings.new()` when the Shell does not know the extension. A missing
+schema aborts the process instead of raising, and the GNOME Platform runtime is
+not known to ship that schema (it belongs to gnome-shell). Look it up with
+`Gio.SettingsSchemaSource.get_default().lookup("org.gnome.shell", True)` first,
+or enable through the `org.gnome.Shell.Extensions` D-Bus call. Unverified: it
+needs a Flatpak run without the extension installed.
+
+### Flatpak: check that `secret-tool` exists in the runtime
+
+`keys.py` runs `/usr/bin/secret-tool`; whether the binary is present in the
+GNOME Platform runtime was not verified. If it is missing, saved keys fail in
+the Flatpak. Check with `flatpak run --command=sh ch.lkmc.Bellelangue -c 'ls -l
+/usr/bin/secret-tool'`. If it is absent, either add it to the manifest or switch
+to `libsecret` through GObject Introspection, which would also let Settings
+show a proper keyring state.
+
+### The Enable button can appear without explanation
+
+When the Shell does not know the extension, `extension_status(False)` returns
+"Sign out and back in so GNOME can load the Bellelangue extension." as its
+message, but `check_shell()` writes the description only when Enable was
+clicked. The first run then shows a bare button (reproduced in the headless
+container: `visible True`, `description ''`). Write `problem or message` into
+the description. #49 adds extension status text; make sure this case is covered.
 
 ## Popup and desktop interaction
 
@@ -522,6 +568,17 @@ across package installation or updates without an explicit refresh path.
 
 ### OCR polarity and preprocessing cost
 
+Implemented in #53: the capture and its inversion are read with Tesseract's TSV
+output and the reading with the higher confidence-weighted word count wins. A
+reading with a mean word confidence of 80 or more is accepted after one run, so
+a clean capture costs the same as before; sparse segmentation is tried only
+when block segmentation finds no confident word in either polarity. On
+Tesseract 5.5.0 a word on a striped background changed from `ti` to `Word`, and
+a doubtful reading now says so. What remains is upscaling: every small image is
+still doubled, which costs time on noisy input.
+
+The original note, kept for the measurements it asks for:
+
 `worker.read_image()` chooses inversion from the mean brightness of the whole
 capture. Mixed light/dark captures can therefore invert text into its
 background. Upscaling every small image also increases work on noisy input.
@@ -548,6 +605,16 @@ Independent measurements of the current fixed dark palette found a lowest
 primary-button contrast of 5.68:1 and original-text contrast of 9.89:1. Basic
 dark-mode contrast is therefore strong; these numbers say nothing about light,
 high-contrast or user-theme appearance.
+
+One more measurement for this choice: in headless Shell 50.1 with
+`org.gnome.desktop.interface` `color-scheme` set to `prefer-light`, the Shell's
+own notification banner turns light while the popup stays dark, so the mismatch
+is visible without a real session. `St.Theme` exposes no `theme_stylesheet` in
+that Shell, so #44 reads `color-scheme` directly, which is the rule the Shell
+uses for its own surfaces. #44's light palette was checked by calculation only
+(white on `#973756` 6.2:1, `#8a5a00` on `#fcfcfc` 5.9:1, `#a51d2d` on
+`#fcfcfc` 7.0:1, `#ffb4a1` on `#28272b` 8.3:1) and still needs the real-session
+comparison described above.
 
 ## Verification still needed
 
@@ -644,6 +711,38 @@ fixtures synthetic and local.
 - PR #51 ran the exact Python compile and 54-test commands locally and parsed
   the workflow YAML. GitHub Actions could not run from the PR because the
   workflow is not yet present on the base branch.
+- The MiniMax-M4 review found that `Shell.Screenshot().screenshot()` returns a
+  real 1600x1000 frame in the headless Shell when awaited as a promise; the
+  synchronous call returns an empty stream. The real GTK window also maps on
+  the headless Wayland display and can be captured the same way at 558x552.
+  Both were used for PR #44 (dark and light popup, long, error, corner
+  placement, live style switch), PR #53 (Tesseract 5.5.0 on rendered captures,
+  64 tests in the container) and PR #55.
+- The same review checked the popup's `* scale` arithmetic against Shell 50's
+  own `screenshot.js` and `dash.js`: stage coordinates and actor sizes are in
+  device pixels, so the arithmetic is correct. Setting `scale_factor = 2` on a
+  1600x1000 virtual monitor does not change the monitor size and makes
+  everything look twice as large; do not use it to judge HiDPI layouts.
+- In Shell 50.1 `St.Spinner` and `ui/spinner.js` do not exist, and
+  `St.DrawingArea` has no `repaint` property (use `queue_repaint()`).
+
+## Smaller items from the MiniMax-M4 review
+
+- **Shortcuts cannot be rebound in a UI.** The extension has no `prefs.js`, so
+  `gnome-extensions prefs` shows nothing and GNOME Settings does not list
+  extension bindings. Either add a minimal `prefs.js` with the two keys or
+  document the `gsettings` commands in the README. Showing the real shortcuts
+  in the window, described above, is the other half of this.
+- **Offline engine wheels are not pinned.** Packs are checksum-pinned, but
+  `prepare_runtime()` installs three PyPI packages by version only. Use
+  `--require-hashes` with a lock file.
+- **`inference.run()` always uses four CTranslate2 threads.** Use
+  `min(8, os.cpu_count() or 1)` after measuring on a small machine.
+- **New Tesseract packs still show their code.** #55 names 90 packs; generate
+  the table from iso-codes at build time if it needs to keep growing.
+
+The four short sections below repeat items that appear earlier in this
+document; they are kept until the next consolidation pass.
 
 ## Offline multi-line performance
 
