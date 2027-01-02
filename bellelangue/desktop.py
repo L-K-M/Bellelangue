@@ -140,8 +140,14 @@ class Window(Adw.ApplicationWindow):
             narrow.add_setter(row, "subtitle", shortcut)
             rows.append(row)
         self.add_breakpoint(narrow)
-        self.shortcuts = group(page, "GNOME shortcuts", *rows)
-        self.shortcuts.set_header_suffix(self.enable)
+        self.shortcuts = Adw.ExpanderRow(
+            title="Keyboard shortcuts",
+            subtitle="Translate selected text or an area from anywhere.",
+        )
+        for row in rows:
+            self.shortcuts.add_row(row)
+        self.shortcuts.add_suffix(self.enable)
+        group(page, "", self.shortcuts)
         self.check_shell()
         for menu in (self.source, self.target):
             menu.connect("notify::selected", self.changed)
@@ -160,7 +166,12 @@ class Window(Adw.ApplicationWindow):
         def done(message, problem):
             self.enable.set_sensitive(True)
             self.enable.set_visible(bool(problem or message))
-            self.shortcuts.set_description(problem or (message if enable else "") or "")
+            self.shortcuts.set_subtitle(
+                problem
+                or (message if enable else "")
+                or "Translate selected text or an area from anywhere."
+            )
+            self.shortcuts.set_expanded(bool(problem or message))
 
         background(lambda: extension_status(enable), done)
 
@@ -203,6 +214,7 @@ class Window(Adw.ApplicationWindow):
         self.hint.set_visible(empty)
         self.go.set_sensitive(not empty)
         self.copy_original.set_sensitive(not empty)
+        self.copy_original.set_visible(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
         self.read_original.set_visible(
             self.voice_available and not empty and self.source.get_selected() != 0
