@@ -19,9 +19,11 @@ def short_language(text, languages, frequency):
         scores.append((sum(max(2.9, value) for value in values), code, coverage))
     scores.sort(reverse=True)
     best, code, known = scores[0]
-    if known * 2 < len(words) or best - scores[1][0] < 0.55:
+    if known * 2 < len(words):
         return ""
-    return code
+    # A rare word has no big lead, but it is clear if no other list has it.
+    lead, others = best - scores[1][0], scores[1][2]
+    return code if lead >= 0.55 or not others else "ambiguous"
 
 
 def segments(line, tokenizer):
