@@ -124,7 +124,7 @@ class Window(Adw.ApplicationWindow):
         controls = Gtk.Box(spacing=8)
         self.engine = label(hexpand=True)
         controls.append(self.engine)
-        self.clear = Gtk.Button(icon_name="edit-clear-all-symbolic", tooltip_text="Clear original")
+        self.clear = Gtk.Button(icon_name="edit-clear-symbolic", tooltip_text="Clear original")
         accessible(self.clear, "Clear original")
         self.clear.connect("clicked", self.clear_input)
         controls.append(self.clear)
