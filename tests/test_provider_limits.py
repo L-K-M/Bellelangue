@@ -40,6 +40,18 @@ class ProviderLimitTests(unittest.TestCase):
         self.assertEqual(result["translation"], translation)
         self.assertEqual(result["detected"], "de")
 
+    def test_fences_preserve_literal_backticks_and_internal_spaces(self):
+        text = "a```" + " " * 15000 + "b"
+        for fence in ("", "```", "```json"):
+            with self.subTest(fence=fence):
+                end = "```" if fence else ""
+                content = f"  {fence}\n{payload(text)}\n{end}  "
+                self.assert_valid("llama", self.envelope("llama", content), text)
+
+    def test_non_string_and_trailing_prose_are_invalid(self):
+        for content in (None, {}, payload() + " explanation"):
+            self.assert_invalid("llama", self.envelope("llama", content))
+
     def test_chat_rejects_length_and_content_filter(self):
         for reason in ("length", "content_filter"):
             with self.subTest(reason=reason):
