@@ -31,20 +31,25 @@ These are implemented but not merged:
 - [#35](https://github.com/L-K-M/Bellelangue/pull/35): bound and scroll long
   desktop translations, separate errors from notes, and reset copy feedback.
 
+- [#10](https://github.com/L-K-M/Bellelangue/pull/10): join wrapped lines in captured text, using Tesseract's word positions.
+- [#12](https://github.com/L-K-M/Bellelangue/pull/12): keep sentences whole around abbreviations and dates.
+- [#15](https://github.com/L-K-M/Bellelangue/pull/15): stop Tesseract and the engine when the worker is killed.
+- [#16](https://github.com/L-K-M/Bellelangue/pull/16): accept chat replies with reasoning, extra text or `null` notes.
+- [#17](https://github.com/L-K-M/Bellelangue/pull/17): fewer false alarms in the secret filter.
+- [#19](https://github.com/L-K-M/Bellelangue/pull/19): remove invisible formatting instead of refusing the text.
+- [#27](https://github.com/L-K-M/Bellelangue/pull/27): run the tests on pull requests.
+- [#29](https://github.com/L-K-M/Bellelangue/pull/29): keep the popup in place, dimmed, while it translates again.
+- [#30](https://github.com/L-K-M/Bellelangue/pull/30): popup language list with type-ahead.
+- [#31](https://github.com/L-K-M/Bellelangue/pull/31): swap languages and translate again at once in the window.
+- [#32](https://github.com/L-K-M/Bellelangue/pull/32): open the popup's original in the window to correct it.
+- [#33](https://github.com/L-K-M/Bellelangue/pull/33): remove language packs in Settings.
+- [#37](https://github.com/L-K-M/Bellelangue/pull/37): lighter type for long translations, growing text field, character count.
+
+Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
+#30 and #32, and #31 with #32 and #37. In each case keep both sides.
+In `ocr.recognize` from #10, also pass `run=process.run` from #15.
+
 ## Correctness and recovery
-
-### Worker cancellation must include child processes
-
-The Shell and desktop window terminate the Python worker on Stop or Esc, but
-the worker's Tesseract, keyring and offline-inference children are not tied to
-its lifetime. A slow offline request can keep using CPU after its popup closes,
-until the child's own 75-second timeout.
-
-Use a Linux parent-death signal for worker-owned subprocesses, with a race-safe
-parent check. Do not use `preexec_fn` in the multi-threaded Settings process;
-design runtime-setup lifetime separately. Test with a slow synthetic child:
-terminate the worker and assert that the child exits promptly without affecting
-unrelated processes.
 
 ### Provider-specific language capabilities
 
@@ -68,14 +73,6 @@ priority and missing choices across unrelated saves, with a visible way to
 remove unavailable codes. Decide how to show priority before changing selection
 behavior.
 
-### Desktop length feedback
-
-A paste over 4,000 currently launches a helper and may hit the 65,536-byte pipe
-limit first. Show a quiet remaining count near Translate only near the limit,
-with an accessible overage message. Match worker trimming, CRLF and Unicode
-counting. Test 3,999 through 4,001 characters, emoji and edits back below the
-limit without scanning a huge buffer on each keystroke.
-
 ### Package smoke checks should exercise the staged app
 
 The DEB/RPM checks import `bellelangue.desktop` from the repository. They do not
@@ -86,6 +83,38 @@ the package prefix. The RPM build also imports GTK/libadwaita Python modules in
 Add staged-tree import and launcher smoke tests, then verify clean build
 dependencies in Fedora and Ubuntu build environments. Keep fixtures local and
 avoid contacting real providers.
+
+### Hard line breaks in selected text
+
+Text from a terminal, a mail or a PDF has a line break every 70 to 80
+characters, and `inference.run` translates line by line. With the German pack,
+one sentence over three lines became three unrelated fragments. #10 solves this
+for captures, where word positions are known. A selection has only text.
+
+Join a line with the next one if the next word would not have fitted into the
+longest line, at least half of the lines are that full, and the next line is no
+list item. Do it in `worker.process` only for the text that is translated, and
+keep the original as selected. `ocr.join` from #10 handles hyphens and Chinese.
+Test mail, a PDF paragraph, a poem, a list, source code and subtitles.
+
+### Language detection outside the five offline languages
+
+`langdetect` knows 55 languages and can prefer one that no pack covers:
+"Interdit de fumer" is Dutch to it (86%), "No smoking" Lithuanian (71%). The
+word lists catch these two, but not if the offline engine is out of date. Use
+`detect_langs` and take the best offline language if it has at least 10%.
+Otherwise name the language found ("This looks like Dutch") instead of
+"Couldn't identify a supported language". See #1 for ambiguous words.
+
+### The shortcuts shown in the window are fixed
+
+`desktop.py` always shows Super + Alt + T, also after somebody changed the
+shortcut with `gsettings`. GNOME Settings doesn't list shortcuts of extensions,
+so a link there doesn't help. Read the two keys from the extension's schema in
+its own folder (`Gio.SettingsSchemaSource.new_from_directory`), follow changes
+and show "Not set" for an empty one. The error for an empty selection in
+`worker.py` and `extension.js` names the shortcut too. Flatpak can't see the
+folder and needs a fallback.
 
 ### Formalize the worker command-line contract
 
@@ -132,18 +161,6 @@ on a narrow work area. If clipped, let the pair wrap above actions and keep
 focus order aligned. Compare high contrast, RTL and 200% scaling with long
 translations. Verify at 320–408 px sheet widths as well as the normal layout.
 
-### Preserve context while changing languages
-
-Changing source or target replaces the popup with “Translating…” and drops the
-previous translation, original expansion, scroll position and focus. This is
-honest but feels like lost work on slow providers.
-
-Prototype an inline busy row that dims the previous result and offers Stop.
-Never present the old translation as if it belongs to the new target. Restore
-focus to the control that initiated the change and keep the original available
-for copying. Test success, failure, cancellation and a second language change
-while the first request is still running.
-
 ### Offer a direction before requesting an unavailable route
 
 Choosing an offline target can currently start work only to report a missing
@@ -179,15 +196,21 @@ setup-related errors and Try again only when retrying can help. Avoid turning
 every provider failure into a red banner. Test missing packs, invalid consent,
 offline providers, malformed model output and a failed retry.
 
-### Search and recent language directions
+### Small remains of #15, #29 and #37
 
-Thirty-seven language entries are scrollable and arrow-navigable, but repeated
-direction changes require a visual hunt. Prototype type-ahead or a search field
-that preserves arrow navigation, Escape and focus restoration. A small Recent
-group for directions used in the current session could reduce repetition.
+- The keyring lookup (up to 45 s) still outlives a cancelled worker. Settings
+  uses `keys.keyring` from threads, so only the worker may pass `process.run`.
+- After a change of language, the popup focuses its sheet again. Return to the
+  language button, and keep the original expanded if it was. Ctrl + C must go on
+  working from there.
+- The count in the window includes spaces at both ends, which the worker
+  removes, and a very large paste is still measured on each change.
 
-Do not persist translation text or a cross-session history. Measure whether the
-extra controls improve repeated direction changes before making them permanent.
+### Recent language directions
+
+Type-ahead in the popup's language list is in #30. A small Recent group for
+directions used in the current session could save more steps. Keep it in the
+Shell's memory only and measure whether it helps before making it permanent.
 
 ### Visible stop and honest speech state
 
@@ -207,6 +230,9 @@ Provide “Edit recognised text” with the original prefilled and a clear state
 that only edited text will be sent. Keep the image in memory only. Test empty
 recognition, over-limit text, cancellation, remote consent and a failed
 translation after editing.
+
+#32 covers correcting a word after the first translation, in the window. What
+remains is editing before anything is sent, for remote providers.
 
 ### Label OCR originals and keep useful copy actions
 
@@ -240,6 +266,55 @@ Validate demand before adding permanent controls.
   the current no-history default, with explicit retention, delete-all and
   secret filtering if it is ever implemented.
 
+### A second language instead of an error
+
+Selecting English text with English as the target gives "Detected English.
+Choose a different source or target language." Most people switch between two
+languages, so add an optional setting "If the text is already in that language,
+translate into …". Offline, apply it after `detect` and before `route`. DeepL,
+LibreTranslate and chat models report the language only with the reply, so send
+a second request if the detected language equals the target. Count that as part
+of the same consent and show the new target in the popup.
+
+### Capture the same area again
+
+For subtitles, games and slides: a third shortcut that captures the last
+rectangle again without drawing it. Keep the rectangle in the Shell's memory,
+forget it when the monitors change, and let the popup open beside the area.
+
+### Translate in place
+
+After a capture, offer to cover each recognised paragraph with its translation
+at the same position. #10 already reads the position of every line. Start with
+one paragraph per label, the popup's colours, and Esc to remove all of them.
+
+### Word by word
+
+Click a word in the popup's original to see its meaning in the target language.
+With chat models the existing note for single words does this. Offline, translate
+the word alone and label the result as a guess.
+
+### A short entrance for the popup
+
+It appears and disappears at once. A fade with 4 px of movement over 120 ms
+would match GNOME's own popups. `actor.ease` respects the setting for reduced
+motion. Keep key presses working from the first frame.
+
+### Translate the translator
+
+No text in the popup, window or store entry can be translated. Use gettext in
+Python and `initTranslations` in the extension, one domain for both, and install
+the files in `scripts/install`. Worker errors are made in Python, so the popup
+gets them translated. Start with the five offline languages. Language names can
+come from iso-codes.
+
+### Store page and window details
+
+- Add screenshots to `data/ch.lkmc.Bellelangue.metainfo.xml`. GNOME Software
+  shows none now. `docs/selection.png` and `docs/capture.png` can be used from a
+  tagged address.
+- Remember the size of the window.
+
 ### Keep delight subordinate to the translation
 
 Prefer a brief Copied acknowledgement to permanent label mutation, a compact
@@ -258,6 +333,11 @@ boundaries through both pivot passes. Compare output and peak memory on real
 packs before enabling.
 
 ### Offline model loading
+
+Measured on an Apple silicon Mac with the real German → English pack and a warm
+disk cache, for one short text: word-list detection 0.09 s, `langdetect`
+0.15 s, engine start with translation 0.17 s. Two of three run for a short
+selection, so process starts are most of the wait. Repeat this on Linux.
 
 Each popup request starts a new process and reloads SentencePiece plus one or
 two CTranslate2 models. Pivot routes pay this twice. A bounded, idle-expiring
@@ -332,14 +412,9 @@ theme correctness from a successful CSS parse or from GTK alone.
 - No real Argos pack, paid provider, audio device, Orca session, native RPM,
   DEB or Flatpak installation was used. No device was installed or modified.
 
-
 ## Offline multi-line performance
 
 In inference.run each line makes a separate translate_batch call. Benchmark 100 subtitle lines against grouping consecutive segments within the existing eight-item batch budget. Keep line indices, blank lines and long sentence boundaries through both pivot passes. Compare output and peak memory on real packs before enabling.
-
-## Desktop length feedback
-
-A paste over 4,000 currently launches a helper and may hit the 65,536-byte pipe limit first. Show a quiet remaining count near Translate only near the limit, with an accessible overage message. Match worker trimming, CRLF and Unicode counting. Test 3,999 through 4,001 characters, emoji and edits back below the limit without scanning a huge buffer on each keystroke.
 
 ## Popup typography
 
