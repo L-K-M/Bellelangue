@@ -11,6 +11,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import __version__
 from .languages import LANGUAGES, OFFLINE
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bellelangue"
@@ -115,7 +116,10 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
         try:
             request = urllib.request.Request(
-                url, headers={"User-Agent": "Bellelangue/0.1 (+https://github.com/L-K-M/Bellelangue)"}
+                url,
+                headers={
+                    "User-Agent": f"Bellelangue/{__version__} (+https://github.com/L-K-M/Bellelangue)"
+                },
             )
             progress("Connecting to Argos…", True)
             with urllib.request.urlopen(request, timeout=45) as response:

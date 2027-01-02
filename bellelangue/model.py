@@ -75,6 +75,12 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             return data
         except (ValueError, TypeError, RecursionError):
             raise ValueError(INVALID_CATALOG if discovery else INVALID) from None
+    except TimeoutError:
+        if discovery:
+            raise ValueError("Loading the model list timed out. Check the server and try again.") from None
+        raise ValueError(
+            "Translation timed out waiting for the provider. Try less text or a smaller model."
+        ) from None
     except (OSError, http.client.HTTPException):
         raise ValueError("Couldn’t reach the provider. Check the server and API address.") from None
     finally:
