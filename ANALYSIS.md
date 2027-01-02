@@ -177,10 +177,10 @@ The pull requests from the nemotron-3-5-super-free review:
 - [#57](https://github.com/L-K-M/Bellelangue/pull/57): batch offline translation
   segments across lines in `inference.run` within the eight-item batch budget,
   preserving blank lines, line order and segment order.
-- [#70](https://github.com/L-K-M/Bellelangue/pull/70): switch `offline.detect`
-  to `langdetect.detect_langs` to prefer supported offline languages at >=10%,
-  map `no`/`zh-cn`/`zh-tw`, and name unsupported detected languages
-  (`"This looks like <Language>..."`) instead of the generic error.
+- [#70](https://github.com/L-K-M/Bellelangue/pull/70): keep the single most
+  likely `langdetect` language (normalizing `no` -> `nb` and `zh-cn`/`zh-tw` ->
+  `zh`) and name unsupported detected languages (`"This looks like
+  <Language>..."`) instead of the generic unidentified-language error.
 - [#71](https://github.com/L-K-M/Bellelangue/pull/71): look up `org.gnome.shell`
   via `Gio.SettingsSchemaSource.get_default().lookup` before `Gio.Settings.new`
   in `preferences.extension_status` (avoiding a Flatpak abort) and guard empty
@@ -191,12 +191,12 @@ The pull requests from the nemotron-3-5-super-free review:
   crash `display()`.
 - [#76](https://github.com/L-K-M/Bellelangue/pull/76): distinguish socket
   timeouts (`TimeoutError`) in `model.send`, use an area-specific >4,000-char
-  OCR message in `worker.process`, send `bellelangue.__version__` in the Argos
-  `User-Agent`, and validate CLI flags in `worker.main(argv=None)`.
+  OCR message in `worker.process`, and send `bellelangue.__version__` in the
+  Argos `User-Agent`.
 - [#77](https://github.com/L-K-M/Bellelangue/pull/77): mark the current model in
   `ModelPicker` with a check icon and tooltip, generation-scope async catalog
   loads with `dispose()` guarding post-close callbacks, and debounce search
-  filtering by 90 ms with immediate Enter flush.
+  filtering by 90 ms with Enter selection before or after the timer fires.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
@@ -278,7 +278,7 @@ theme classes of #39/#44. #29 and #43 already choose the monitor under the
 invocation anchor, and #53 already retries sparse OCR with `--psm 11`, so those
 two gaps need no separate work.
 
-The nemotron-3-5-super-free pull requests overlap as follows. #57 is self-contained in `inference.run` and its tests. #70 overlaps #41 and #65 in `offline.py` (keep #70's `detect_langs` >=10% fallback and unsupported-language wording beside #41's word-count gate and #65's same-language check). #71 touches `preferences.extension_status` and overlaps #49/#42 on extension-status handling (keep `_enable_extension_in_shell_settings`'s schema lookup and empty-`info` poll guards). #74 overlaps the desktop PRs (#7, #20, #35, #49, #59, #66, #73) in `desktop.py` (preserve `TRANSLATION_TIMEOUT_SECONDS`, `_timed_out`, and `parse_worker_state` across desktop rewrites). #76 touches `model.send` (`TimeoutError`), `offline.install` (`__version__` User-Agent), and `worker.py` (OCR >4,000-char wording and `main(argv=None)` CLI parsing): coordinate with #69 on `model.send` and with #59/#61/#67 on `offline.py`/`worker.py`. #77 overlaps #36 and #50 in `preferences.py`/`model_picker.py` (keep `_ModelList`/`_ModelItem` current-model marking, generation-scoped loads, `dispose()`, and 90 ms search debouncing).
+The nemotron-3-5-super-free pull requests overlap as follows. #57 is self-contained in `inference.run` and its tests. #70 overlaps #41 and #65 in `offline.py` (keep #70's unsupported-language wording and alias normalization beside #41's word-count gate and #65's same-language check; do not reintroduce a >=10% offline override, which caused more wrong-language translations on real `langdetect`). #71 touches `preferences.extension_status` and overlaps #49/#42 on extension-status handling (keep `_enable_extension_in_shell_settings`'s schema lookup and empty-`info` poll guards). #74 overlaps the desktop PRs (#7, #20, #35, #49, #59, #66, #73) in `desktop.py` (preserve `TRANSLATION_TIMEOUT_SECONDS`, `_timed_out`, and `parse_worker_state` across desktop rewrites). #76 touches `model.send` (`TimeoutError`), `offline.install` (`__version__` User-Agent), and `worker.process` (OCR >4,000-char wording, leaving `worker.main(image)` compatible with `data/bellelangue`): coordinate with #69 on `model.send` and with #59/#61/#67 on `offline.py`/`worker.py`. #77 overlaps #36 and #50 in `preferences.py`/`model_picker.py` (keep `_ModelList`/`_ModelItem` current-model marking, generation-scoped loads, `dispose()`, and 90 ms search debouncing with Enter selection before or after the timer fires).
 
 ## Correctness and recovery
 
@@ -324,15 +324,18 @@ avoid contacting real providers.
 ### Language detection outside the five offline languages
 
 Implemented in #70 (`offline.py`, unit tests, and real `langdetect` probe in
-the Ubuntu 26.04 container). `offline.detect()` now uses
-`langdetect.detect_langs()` with `DetectorFactory.seed = 0`, picks the best
-supported offline language when its probability is at least 10% (mapping
-`no` -> `nb` and `zh-cn`/`zh-tw` -> `zh` and ignoring unknown codes), and
+the Ubuntu 26.04 container). `offline.detect()` uses
+`langdetect.detect_langs()` with `DetectorFactory.seed = 0`, keeps the single
+most likely language (normalizing `no` -> `nb` and `zh-cn`/`zh-tw` -> `zh`), and
 `translate_offline()` names supported non-offline detections (`"This looks like
 <Language>, which isn’t supported by your offline packs. Choose a source
-language or change providers."`). What remains: reconcile with #41 (word-count
-gate) and #65 (same-language guard), and test with real Argos packs + the
-optional `wordfreq` runtime on a live popup. See #1 for ambiguous words.
+language or change providers."`) while keeping the generic error for
+unidentified or unlisted codes. (An earlier >=10% offline-override rule was
+dropped after testing on real `langdetect` showed it misclassified `"Interdit de
+fumer"` as German and caused net more wrong-language translations.) What
+remains: reconcile with #41 (word-count gate) and #65 (same-language guard), and
+test with real Argos packs + the optional `wordfreq` runtime on a live popup.
+See #1 for ambiguous words.
 
 ### The empty-selection errors still name the documented shortcut
 
@@ -347,11 +350,11 @@ the shortcut of an extension was not checked, so the README also gives the
 
 ### Formalize the worker command-line contract
 
-Implemented in #76 (`worker.main(argv=None)` validates `--selection` / `--area`,
-prints `Usage: bellelangue [--settings | --selection | --area]` to stderr and
-exits with code 2 on invalid flags while keeping stdin/stdout pipes intact, with
-unit tests). Coordinate with #61/#59 when merging `worker.py`; no further CLI
-work is needed unless the helper becomes a broader supported CLI.
+`data/bellelangue` safely validates arguments, while `bellelangue.worker.main`
+takes the boolean `image` flag from the launcher (`worker.main(sys.argv[1] ==
+"--area")`). Define the helper's argument contract only if `worker.main` becomes
+a supported CLI directly, without breaking `data/bellelangue`'s call signature.
+This is low priority unless the helper becomes a supported CLI.
 
 ### Provider failures: implemented, live verification still missing
 
@@ -382,8 +385,9 @@ and real GTK 4 headless container verification):
   `Preferences` `"closed"`) turns late idle callbacks into safe no-ops.
 - Search filtering is debounced by 90 ms (`SEARCH_DEBOUNCE_MS = 90`) on
   `Gtk.SearchEntry`'s `"changed"` signal (not `"search-changed"`, which has
-  GTK's own 150 ms delay), flushes immediately on Enter, and cancels pending
-  timers on close, invalidation and disposal.
+  GTK's own 150 ms delay), selects the match on Enter whether pressed before or
+  after the 90 ms timer fires, and cancels pending timers on close,
+  invalidation and disposal.
 
 What remains:
 
@@ -1204,11 +1208,12 @@ The crux-alpha-free harness (#62) also established these details:
   batching tests in `tests/test_offline.py`). Real Argos Translate packs,
   100-line subtitle benchmarking and peak memory on pivot passes were not
   measured.
-- PR #70 passed 62 unit tests on macOS and in the Ubuntu 26.04 container, plus
-  real `langdetect` probes confirming `"Interdit de fumer"` resolves to French,
-  `"No smoking"` names Lithuanian, and Dutch/Japanese/Russian phrases name their
-  unsupported language. Full offline translation with downloaded Argos packs
-  and `wordfreq` was not tested.
+- PR #70 passed 61 unit tests on macOS and in the Ubuntu 26.04 container, plus
+  real `langdetect` probes confirming `"Interdit de fumer"` detects `nl` and
+  refuses as `"This looks like Dutch..."`, `"No smoking"` names Lithuanian, and
+  Dutch/Danish/Japanese/Russian phrases name their unsupported language without
+  overriding the top language. Full offline translation with downloaded Argos
+  packs and `wordfreq` was not tested.
 - PR #71 passed 62 unit tests on macOS and in the Ubuntu 26.04 container (8 new
   `tests/test_preferences.py` tests) and verified real PyGObject
   `Gio.SettingsSchemaSource.get_default().lookup("org.gnome.shell", True)`,
@@ -1223,19 +1228,23 @@ The crux-alpha-free harness (#62) also established these details:
   malformed worker JSON / unknown `detected` codes pass through `completed()`
   and `display()` without error. A full 120-second live remote hang was not
   tested.
-- PR #76 passed 58 unit tests on macOS (4 new tests covering `TimeoutError` vs
-  `ConnectionRefusedError` for translation/discovery, oversized OCR vs
-  selection error messages, `bellelangue.__version__` in the Argos User-Agent,
-  and `worker.main(argv=None)` CLI flag validation). Live remote timeouts,
-  >4,000-character Tesseract captures and real Argos downloads were not tested.
-- PR #77 passed 58 unit tests on macOS (4 new `tests/test_model_picker.py`
-  tests) and ran a real GTK 4 / libadwaita test in the headless GNOME Shell
-  50.1 Wayland container verifying `_ModelList`/`_ModelItem` over 4,096 entries,
+- PR #76 passed 57 unit tests on macOS and in the Ubuntu 26.04 container (3 new
+  tests covering `TimeoutError` vs `ConnectionRefusedError` for
+  translation/discovery, oversized OCR vs selection error messages, and
+  `bellelangue.__version__` in the Argos User-Agent), and verified the staged
+  real `data/bellelangue` launcher with empty `XDG_CONFIG_HOME` and
+  `XDG_DATA_HOME` piping `{"text":"Bonjour","source":"fr"}` to `--selection`
+  and printing valid JSON. Live remote timeouts, >4,000-character Tesseract
+  captures and real Argos downloads were not tested.
+- PR #77 passed 58 unit tests on macOS and in the headless GNOME Shell 50.1
+  Wayland container (including `tests/test_model_picker.py`), plus real GTK 4 /
+  libadwaita tests verifying `_ModelList`/`_ModelItem` over 4,096 entries,
   check-icon/tooltip binding via `setup_item`/`bind_item`, 90 ms `GLib.timeout_add`
-  debounce coalescing rapid edits, immediate Enter flush, close cancelling
-  pending timers, and `Preferences` dialog `picker.dispose()` guarding late
-  callbacks. Live remote/local model-catalog HTTP requests and HiDPI visual
-  popover inspection were not tested.
+  debounce coalescing rapid edits, Enter selection both before and **after** the
+  90 ms debounce timer has fired, close cancelling pending timers, and
+  `Preferences` dialog `picker.dispose()` guarding late callbacks. Live
+  remote/local model-catalog HTTP requests and HiDPI visual popover inspection
+  were not tested.
 
 - The GLM-5.4 pull requests (#58, #59, #60, #61, #63, #65 to #68) ran their
   unit tests on the Mac and in this image. Popup and window states were driven
