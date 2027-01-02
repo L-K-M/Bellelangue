@@ -394,6 +394,21 @@ class ModelPickerTests(unittest.TestCase):
         self.assertTrue(self.picker.popped_down)
         self.assertTrue(self.entry.focused)
 
+        # Pressing Enter AFTER the debounce timer has already fired must still select the match
+        self.entry.set_text("beta")
+        self.picker.popped_down = False
+        self.picker.entry.focused = False
+        self.picker.search.set_text("alp")
+        self.assertEqual(len(self.timers.active), 1)
+        tid = next(iter(self.timers.active))
+        self.timers.fire(tid)
+        self.assertEqual(self.timers.active, {})
+        self.assertEqual(self.picker._filter_timer, 0)
+        self.picker.select_match()
+        self.assertEqual(self.entry.get_text(), "alpha")
+        self.assertTrue(self.picker.popped_down)
+        self.assertTrue(self.entry.focused)
+
         # Pressing Enter when no matches exist must not crash or call choose
         self.entry.set_text("gamma")
         self.picker.popped_down = False

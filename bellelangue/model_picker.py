@@ -254,8 +254,8 @@ class ModelPicker(Gtk.MenuButton):
             return
         if self._filter_timer or self.status.get_visible():
             self.filter_names()
-            if self.selection.get_selected_item():
-                self.choose(None, self.selection.get_selected())
+        if self.selection.get_selected_item():
+            self.choose(None, self.selection.get_selected())
 
     def choose(self, _, position):
         item = self.selection.get_item(position)
