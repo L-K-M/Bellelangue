@@ -175,7 +175,7 @@ class Preferences(Adw.Dialog):
         self.model.connect("changed", self.destination_changed)
         self.key.connect("changed", self.picker.invalidate)
         self.forget.connect("notify::active", self.forget_changed)
-        self.connect("closed", lambda *_: self.picker.invalidate())
+        self.connect("closed", lambda *_: self.picker.dispose())
         self.refresh_provider()
 
     def show_ocr(self, codes, problem):
