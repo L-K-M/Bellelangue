@@ -117,7 +117,13 @@ class Preferences(Adw.Dialog):
         self.toolbar.add_top_bar(header)
         self.toolbar.add_top_bar(self.banner)
         self.page = page = Adw.PreferencesPage()
-        self.toolbar.set_content(page)
+        scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            propagate_natural_height=False,
+        )
+        scroll.set_child(page)
+        self.toolbar.set_content(scroll)
 
         self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
         self.url = Adw.EntryRow(title="API endpoint", text=prefs.url)
