@@ -146,6 +146,19 @@ The nine pull requests of the GLM-5.4 review:
 - [#68](https://github.com/L-K-M/Bellelangue/pull/68): say "via English" in popup and window when an offline
   translation went through a pivot.
 
+The three pull requests of the crux-alpha-free review:
+
+- [#62](https://github.com/L-K-M/Bellelangue/pull/62): add the in-repository
+  headless GNOME Shell/GTK smoke harness (`tests/gnome`): a locked, bounded
+  runner, a fake launcher and assertion-bearing Shell and desktop drivers.
+- [#64](https://github.com/L-K-M/Bellelangue/pull/64): send DeepL regional
+  target codes (`en → EN-US`, `pt → PT-PT`) instead of deprecated bare target
+  codes; source codes stay bare.
+- [#69](https://github.com/L-K-M/Bellelangue/pull/69): classify provider HTTP
+  failures (401/403, 402, 429, 5xx and other statuses) and include a bounded
+  1–120 second `Retry-After` hint only for throttling/outages, without ever
+  exposing response bodies or untrusted header text.
+
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
 overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
@@ -206,6 +219,15 @@ and the file-based `installed()` of #58, `errors.py` and the `action` key of
 `extension_settings()` of #63, `monitor_size()` of #66 and the space check of
 #67.
 
+The crux-alpha-free pull requests have these overlaps: #62 is purely additive
+test infrastructure and should remain beside whichever desktop/popup branches
+win; its result-file protocol is also a useful pattern for later GTK tests.
+#64 is the narrow bare-target-code subset of the provider-capability item
+below; keep its `EN-US`/`PT-PT` defaults unless the wider work deliberately
+changes them. #69 overlaps #59 only in the error-handling area: #69 owns the
+HTTP message text and `Retry-After` parser, while #59 owns contextual recovery
+actions. Preserve both when reconciling the desktop and popup PRs.
+
 ## Correctness and recovery
 
 ### Provider-specific language capabilities
@@ -215,7 +237,13 @@ provider. DeepL supports only a subset and has regional targets such as
 `EN-US`, `EN-GB` and `PT-BR`; LibreTranslate servers advertise their own
 capabilities. Settings can therefore accept a direction that must fail remotely.
 
-Introduce an explicit provider capability mapping, including DeepL source and
+#64 settles the bare DeepL target-code part: English targets now send `EN-US`
+and Portuguese targets send `PT-PT` (the variants the deprecated bare codes
+historically implied), while source codes stay bare. What remains is the
+supported-language subset mapping and an optional user choice of regional
+variant rather than a hidden default.
+
+Extend the provider capability mapping with those remaining DeepL source and
 target variants. Preserve a valid saved choice when switching providers and
 fall back to a supported default with an explanation when it is not valid. For
 LibreTranslate, support optional capability discovery without requiring network
@@ -268,18 +296,16 @@ assumes its caller supplies the image flag. Define the helper's argument
 contract, return useful usage errors and keep stdin/stdout suitable for pipes.
 This is low priority unless the helper becomes a supported CLI.
 
-### Make provider failures actionable without leaking diagnostics
+### Provider failures: implemented, live verification still missing
 
-`inference.send()` reduces every non-200 response to one generic message.
-Users cannot distinguish an expired key from a rate limit or a provider
-outage, and a safe `Retry-After` value is discarded. Response bodies must
-remain private.
-
-Add sanitized messages for 401/403, 429 and 5xx. Include a retry delay only
-when `Retry-After` is a short, valid integer; never echo a body, arbitrary
-header, credential or endpoint. Keep retries manual for paid translations.
-Cover discovery and translation requests with a local HTTP fixture, including
-malformed and oversized headers.
+#69 implements this with curated 401/403, 402, 429, 5xx and other-status
+messages for both translation and model discovery. `Retry-After` is accepted
+only as a 1–120 second decimal delta and only shown for 429/503; response
+bodies, arbitrary header text, credentials and endpoints never reach the
+message. Unit tests cover every class and two loopback fixtures exercise the
+real response/header path. No live provider was contacted, so a real 401,
+429 or 5xx with an account remains a verification step, not an implementation
+gap. The contextual recovery buttons are #59's responsibility.
 
 ### Mark the current model and keep picker state
 
@@ -860,15 +886,18 @@ comparison described above.
 
 ### Keep a headless smoke harness in the repository
 
-The pure Python tests cannot catch startup-order exceptions, hidden-control
-focus traversal, compositor layout clipping or missing icons. Add a small
-container-driven harness that starts a disposable GNOME Shell session, stages
-the real GTK application and Shell extension, drives focus and clipboard with
-virtual devices, and captures composited frames through
-`Shell.Screenshot.screenshot_area`. Cover the empty and result desktop states,
-320 px width, popup search and no-match states, Escape and Ctrl+C. Run it through
-the shared container lock with explicit CPU and memory limits, and keep all
-fixtures synthetic and local.
+#62 implements the base harness in `tests/gnome`: a reproducible Ubuntu 26.04
+image, a locked and resource-bounded runner, a deterministic fake launcher,
+and assertion-bearing Shell and GTK drivers. The Shell driver covers result
+rendering, Enter/Ctrl+C copy, the target-language picker and a keyboard choice
+that asserts `target: "de"`, error plus Try again, and Escape. The GTK driver
+covers the first-run banner, composer state, result rendering, the
+extension-status control, provider switching and invalid-Save validation.
+Both pass through the committed runner in about 15 seconds in the shared
+image. The remaining extensions from the original request are 320 px and
+search/no-match coverage, composited-frame assertions, and the area-selector
+drag (which the GLM notes below show cannot be driven by virtual pointer
+events). Keep fixtures synthetic and local and keep the lock/limits.
 
 What the GLM-5.4 harness met, so that the next one does not have to find it:
 
@@ -894,6 +923,26 @@ What the GLM-5.4 harness met, so that the next one does not have to find it:
   style with `Adw.StyleManager.set_color_scheme()` for dark renders.
 - A screenshot can show the frame before the last change. Take two, a step
   apart, before judging a change.
+
+The crux-alpha-free harness (#62) also established these details:
+
+- Shell's `Eval` D-Bus reply is `(bs)`, not `(s)`, for `Gio` callers; JS
+  `recursiveUnpack()` hides the difference. Python callers must use the right
+  reply type.
+- PyGObject on this image rejects the three-argument
+  `GLib.timeout_add(PRIORITY, ms, callback)` form; use the interval-first
+  two-argument form.
+- Never wait for a worker with `GLib.usleep` inside a GTK callback: it blocks
+  the main loop, delays `communicate_async` completion and makes a healthy
+  request look hung. Poll with a timeout callback instead.
+- Keyboard activation through the popup's `focus.emit('clicked', 1)` works in
+  Shell 50's GJS, including the extra argument. Enter on the focused Copy
+  button was verified against the real clipboard.
+- `org.gnome.Shell.Extensions.EnableExtension` returns an out boolean, so the
+  shared `.unpack()[0]` helper is valid; the installed-but-disabled path
+  (state 6 → enable → state 1) was exercised successfully.
+- In the language picker the choice buttons' accessible names are the bare
+  language names ("German"), not the header buttons' "Translate into German".
 
 ### Headless verification performed on 2027-01-02
 
@@ -999,6 +1048,22 @@ What the GLM-5.4 harness met, so that the next one does not have to find it:
 - PR #56 verified immediate and restored copy feedback after 2.3 seconds in
   both the real GTK window and the real Shell popup. Rapid copy/redraw
   permutations on a physical multi-monitor desktop remain untested.
+
+- PR #62 ran its committed Shell and GTK drivers through the shared lock in
+  about 15 seconds; both passed and the 54 baseline unit tests were unchanged.
+  The Shell driver verified Enter-copy against the real clipboard, the picker
+  highlight and a keyboard choice that sent `target: "de"`, error plus Try
+  again, and Escape. Captures during the review showed an unclipped 408×223
+  result and 408×280 picker. A separate throwaway driver also verified valid
+  offline Save, OCR persistence and the all-OCR-languages-off warning. A fresh
+  image build, real packs/providers, audio, Orca, HiDPI and package installs
+  were not used.
+- PR #64 passed 55 unit tests and checked DeepL's current reference and client
+  behavior for the source-versus-target code rules. No live DeepL request or
+  key was used.
+- PR #69 passed 62 unit tests, including real loopback 429/401 responses for
+  `Retry-After` and body-free error wording. No live provider, rate limit or
+  outage was contacted.
 
 - The GLM-5.4 pull requests (#58, #59, #60, #61, #63, #65 to #68) ran their
   unit tests on the Mac and in this image. Popup and window states were driven
