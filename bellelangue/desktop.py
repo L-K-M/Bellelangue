@@ -25,13 +25,13 @@ def label(**props):
     return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **props)
 
 
-def apply_css():
+def apply_css(display=None):
     provider = Gtk.CssProvider()
     provider.load_from_data(
         b"label.bellelangue-error { color: @error_color; font-weight: bold; }"
     )
     Gtk.StyleContext.add_provider_for_display(
-        Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        display or Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
 
 

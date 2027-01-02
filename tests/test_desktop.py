@@ -23,7 +23,10 @@ class DesktopTests(unittest.TestCase):
         self.addCleanup(self.window.destroy)
 
     def test_long_translation_has_a_bounded_scroll_area(self):
-        self.assertEqual(self.window.output.get_parent(), self.window.output_scroll)
+        parent = self.window.output.get_parent()
+        while parent is not None and parent is not self.window.output_scroll:
+            parent = parent.get_parent()
+        self.assertIs(parent, self.window.output_scroll)
         self.assertEqual(self.window.output_scroll.get_max_content_height(), 240)
         self.assertEqual(
             self.window.output_scroll.get_hscrollbar_policy(), desktop.Gtk.PolicyType.NEVER
