@@ -18,6 +18,7 @@ Translate a selection or draw a rectangle around text on your GNOME desktop. The
 | Esc | Cancel capture or close the popup |
 | Ctrl + C | Copy the translation in the popup |
 | Ctrl + Enter | Translate in the desktop window |
+| Ctrl + Shift + S | Swap languages in the desktop window |
 | Ctrl + , | Open settings in the desktop window |
 
 Use the language buttons to correct the detected source or try another target. Navigate the popup with Tab or the arrow keys and press Enter to choose. Page Up and Page Down scroll long translations. Expand a long original with the down arrow beside it. The copy icon always copies the full original, including text recognised from the screen.
