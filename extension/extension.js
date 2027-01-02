@@ -383,8 +383,16 @@ export default class Bellelangue extends Extension {
                 content.add_child(paragraph(state.note, 'bl-note'));
         } else {
             top.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
-            if (!state.busy)
+            if (state.busy) {
+                top.add_child(new St.Widget({x_expand: true}));
+                top.add_child(button('Stop', () => {
+                    this._sequence++;
+                    this._stopProcess();
+                    this._close();
+                }, 'media-playback-stop-symbolic'));
+            } else {
                 top.add_child(settings);
+            }
         }
         top.add_child(close);
         if (state.error && !pick)
