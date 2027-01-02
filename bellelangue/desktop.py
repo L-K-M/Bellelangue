@@ -15,6 +15,33 @@ from .languages import LANGUAGES
 from .preferences import Preferences, background, extension_status, group, selected
 
 
+TRANSLATION_TIMEOUT_SECONDS = 120
+TIMEOUT_ERROR = "Translation timed out. Try less text or another provider."
+INVALID_RESPONSE_ERROR = "Couldn’t translate this text. Check Settings."
+
+
+def parse_worker_state(output):
+    try:
+        state = json.loads(output)
+    except (ValueError, TypeError):
+        return {"error": INVALID_RESPONSE_ERROR}
+    if not isinstance(state, dict):
+        return {"error": INVALID_RESPONSE_ERROR}
+    clean = {}
+    for key in ("translation", "error", "note"):
+        value = state.get(key)
+        if isinstance(value, str):
+            clean[key] = value
+    detected = state.get("detected")
+    if isinstance(detected, str) and detected in LANGUAGES:
+        clean["detected"] = detected
+    else:
+        clean["detected"] = ""
+    if not clean.get("translation") and not clean.get("error"):
+        return {"error": INVALID_RESPONSE_ERROR}
+    return clean
+
+
 def dropdown(title):
     menu = Gtk.DropDown(tooltip_text=title, hexpand=True)
     menu.update_property([Gtk.AccessibleProperty.LABEL], [title])
@@ -29,6 +56,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
+        self.pending_timeout = 0
         self.speech = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
@@ -272,7 +300,22 @@ class Window(Adw.ApplicationWindow):
         except GLib.Error:
             unavailable()
 
+    def _clear_timeout(self):
+        if self.pending_timeout:
+            GLib.Source.remove(self.pending_timeout)
+            self.pending_timeout = 0
+
+    def _timed_out(self, process):
+        if process is not self.pending:
+            self.pending_timeout = 0
+            return False
+        self.pending_timeout = 0
+        self.stop()
+        self.display({"error": TIMEOUT_ERROR})
+        return False
+
     def stop(self, *_):
+        self._clear_timeout()
         self.stop_speech()
         if self.pending:
             self.pending.force_exit()
@@ -298,9 +341,14 @@ class Window(Adw.ApplicationWindow):
         for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(False)
         try:
-            self.pending = Gio.Subprocess.new(
+            self.pending = process = Gio.Subprocess.new(
                 [sys.argv[0], "--selection"],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE,
+            )
+            self.pending_timeout = GLib.timeout_add_seconds(
+                TRANSLATION_TIMEOUT_SECONDS,
+                self._timed_out,
+                process,
             )
             self.pending.communicate_utf8_async(json.dumps(request), None, self.completed)
         except GLib.Error:
@@ -314,9 +362,9 @@ class Window(Adw.ApplicationWindow):
         self.stop()
         try:
             _, output, _ = process.communicate_utf8_finish(result)
-            state = json.loads(output)
+            state = parse_worker_state(output)
         except (GLib.Error, ValueError, TypeError):
-            state = {"error": "Couldn’t translate this text. Check Settings."}
+            state = {"error": INVALID_RESPONSE_ERROR}
         self.display(state)
 
     def display(self, state):
