@@ -27,7 +27,7 @@ function paragraph(text, style) {
 }
 
 function button(name, callback, icon = '', style = '') {
-    const widget = new St.Button({style_class: 'bl-button ' + style, accessible_name: name,
+    const widget = new St.Button({style_class: 'bl-button button ' + style, accessible_name: name,
         reactive: true, can_focus: true, y_align: Clutter.ActorAlign.CENTER});
     if (icon)
         widget.child = new St.Icon({icon_name: icon, icon_size: 16});
@@ -93,6 +93,7 @@ function scrollable(content, height) {
 export default class Bellelangue extends Extension {
     enable() {
         this._sequence ??= 0;
+        this._copyTimer = 0;
         this._launcher = this.metadata['bellelangue-flatpak']
             ? ['/usr/bin/flatpak', 'run', 'ch.lkmc.Bellelangue']
             : [this.path.startsWith(GLib.get_home_dir() + '/.local/')
@@ -130,6 +131,7 @@ export default class Bellelangue extends Extension {
 
     _close() {
         this._sequence++;
+        this._clearCopyFeedback();
         this._stopProcess();
         this._state = null;
         this._copyButton = null;
@@ -241,9 +243,10 @@ export default class Bellelangue extends Extension {
     _show(state) {
         this._state = state;
         if (!this._popup) {
-            const popup = this._popup = column('bl-sheet');
+            const popup = this._popup = column('bl-sheet popup-menu popup-menu-content');
             popup.reactive = true;
             popup.can_focus = true;
+            popup.accessible_name = 'Bellelangue';
             Main.layoutManager.addTopChrome(popup);
             popup.connect('captured-event', (_actor, event) => {
                 if (event.type() !== Clutter.EventType.KEY_PRESS)
@@ -303,6 +306,7 @@ export default class Bellelangue extends Extension {
         const sheet = this._popup;
         if (!this._state.busy)
             this._stopProcess();
+        this._clearCopyFeedback();
         this._copyButton = null;
         this._scroll = null;
         sheet.destroy_all_children();
@@ -315,7 +319,7 @@ export default class Bellelangue extends Extension {
         const top = new St.BoxLayout({style_class: 'bl-row'});
         sheet.add_child(top);
         const content = column('bl-content');
-        let focus = sheet;
+        let focus = null;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
         const settings = button('Settings', () => {
             this._close();
@@ -328,7 +332,7 @@ export default class Bellelangue extends Extension {
             for (const [code, name] of Object.entries(languages)) {
                 const choice = button(name, () => this._translate({
                     text: state.text, source: state.source, target: state.target, [pick]: code,
-                }), '', code === state[pick] ? 'bl-primary' : '');
+                }), '', code === state[pick] ? 'default' : '');
                 content.add_child(choice);
                 if (code === state[pick])
                     focus = choice;
@@ -338,6 +342,7 @@ export default class Bellelangue extends Extension {
             const source = langs[state.detected] ?? langs[state.source] ?? 'Detect';
             const from = languageButton(source, 'Translate from', () => this._draw('source'));
             const into = languageButton(langs[state.target], 'Translate into', () => this._draw('target'));
+            focus = from;
             if (restore === 'source')
                 focus = from;
             if (restore === 'target')
@@ -385,10 +390,15 @@ export default class Bellelangue extends Extension {
             top.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
             if (!state.busy)
                 top.add_child(settings);
+            focus = close;
         }
         top.add_child(close);
-        if (state.error && !pick)
-            content.add_child(paragraph(state.error, 'bl-error'));
+        if (state.error && !pick) {
+            const error = new St.BoxLayout({style_class: 'bl-row bl-error-row'});
+            error.add_child(new St.Icon({icon_name: 'dialog-warning-symbolic', icon_size: 16}));
+            error.add_child(paragraph(state.error, 'bl-error'));
+            content.add_child(error);
+        }
         if (!state.busy) {
             const scroll = this._scroll = scrollable(content, limit);
             sheet.add_child(scroll);
@@ -398,7 +408,7 @@ export default class Bellelangue extends Extension {
         if (!pick && state.translation) {
             const actions = new St.BoxLayout({style_class: 'bl-row'});
             this._copyButton = button('Copy translation',
-                b => this._copy(state.translation, b), '', 'bl-primary');
+                b => this._copy(state.translation, b), '', 'default');
             actions.add_child(this._copyButton);
             if (voiceAvailable)
                 actions.add_child(button('Listen', b => this._listen(b, state.translation, state.target)));
@@ -414,15 +424,35 @@ export default class Bellelangue extends Extension {
         const topY = y + height + 10 * scale <= bottom ? y + 10 * scale : (above ?? y) - height - 10 * scale;
         sheet.set_position(Math.round(Math.max(area.x + 10, Math.min(x, area.x + area.width - sheet.width - 10))),
             Math.round(Math.max(area.y + 10, Math.min(topY, bottom - height))));
+        if (!focus)
+            focus = controls(sheet)[0] ?? sheet;
         focus.grab_key_focus();
     }
 
     _copy(text, widget) {
         clipboard().set_text(St.ClipboardType.CLIPBOARD, text);
+        this._clearCopyFeedback();
         if (widget === this._copyButton)
             widget.label = 'Copied';
         else
             widget.child.icon_name = 'object-select-symbolic';
+        this._copyTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1800, () => {
+            this._copyTimer = 0;
+            if (widget === this._copyButton) {
+                if (widget)
+                    widget.label = 'Copy translation';
+            } else if (widget?.child) {
+                widget.child.icon_name = 'edit-copy-symbolic';
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearCopyFeedback() {
+        if (this._copyTimer) {
+            GLib.Source.remove(this._copyTimer);
+            this._copyTimer = 0;
+        }
     }
 
     _listen(widget, text, language, original = false) {
