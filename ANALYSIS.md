@@ -172,6 +172,32 @@ The three pull requests from the mimo-2-6-flash-free review:
   display name from the worker and show it as a quiet caption in the popup, so
   the user can see whether the text stayed on the device.
 
+The pull requests from the nemotron-3-5-super-free review:
+
+- [#57](https://github.com/L-K-M/Bellelangue/pull/57): batch offline translation
+  segments across lines in `inference.run` within the eight-item batch budget,
+  preserving blank lines, line order and segment order.
+- [#70](https://github.com/L-K-M/Bellelangue/pull/70): switch `offline.detect`
+  to `langdetect.detect_langs` to prefer supported offline languages at >=10%,
+  map `no`/`zh-cn`/`zh-tw`, and name unsupported detected languages
+  (`"This looks like <Language>..."`) instead of the generic error.
+- [#71](https://github.com/L-K-M/Bellelangue/pull/71): look up `org.gnome.shell`
+  via `Gio.SettingsSchemaSource.get_default().lookup` before `Gio.Settings.new`
+  in `preferences.extension_status` (avoiding a Flatpak abort) and guard empty
+  `GetExtensionInfo` replies during reload polling.
+- [#74](https://github.com/L-K-M/Bellelangue/pull/74): add the 120-second
+  translation timeout to the desktop window and validate parsed worker JSON
+  (`parse_worker_state`) so malformed payloads or unknown `detected` codes never
+  crash `display()`.
+- [#76](https://github.com/L-K-M/Bellelangue/pull/76): distinguish socket
+  timeouts (`TimeoutError`) in `model.send`, use an area-specific >4,000-char
+  OCR message in `worker.process`, send `bellelangue.__version__` in the Argos
+  `User-Agent`, and validate CLI flags in `worker.main(argv=None)`.
+- [#77](https://github.com/L-K-M/Bellelangue/pull/77): mark the current model in
+  `ModelPicker` with a check icon and tooltip, generation-scope async catalog
+  loads with `dispose()` guarding post-close callbacks, and debounce search
+  filtering by 90 ms with immediate Enter flush.
+
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
 overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
@@ -252,6 +278,8 @@ theme classes of #39/#44. #29 and #43 already choose the monitor under the
 invocation anchor, and #53 already retries sparse OCR with `--psm 11`, so those
 two gaps need no separate work.
 
+The nemotron-3-5-super-free pull requests overlap as follows. #57 is self-contained in `inference.run` and its tests. #70 overlaps #41 and #65 in `offline.py` (keep #70's `detect_langs` >=10% fallback and unsupported-language wording beside #41's word-count gate and #65's same-language check). #71 touches `preferences.extension_status` and overlaps #49/#42 on extension-status handling (keep `_enable_extension_in_shell_settings`'s schema lookup and empty-`info` poll guards). #74 overlaps the desktop PRs (#7, #20, #35, #49, #59, #66, #73) in `desktop.py` (preserve `TRANSLATION_TIMEOUT_SECONDS`, `_timed_out`, and `parse_worker_state` across desktop rewrites). #76 touches `model.send` (`TimeoutError`), `offline.install` (`__version__` User-Agent), and `worker.py` (OCR >4,000-char wording and `main(argv=None)` CLI parsing): coordinate with #69 on `model.send` and with #59/#61/#67 on `offline.py`/`worker.py`. #77 overlaps #36 and #50 in `preferences.py`/`model_picker.py` (keep `_ModelList`/`_ModelItem` current-model marking, generation-scoped loads, `dispose()`, and 90 ms search debouncing).
+
 ## Correctness and recovery
 
 ### Provider-specific language capabilities
@@ -295,12 +323,16 @@ avoid contacting real providers.
 
 ### Language detection outside the five offline languages
 
-`langdetect` knows 55 languages and can prefer one that no pack covers:
-"Interdit de fumer" is Dutch to it (86%), "No smoking" Lithuanian (71%). The
-word lists catch these two, but not if the offline engine is out of date. Use
-`detect_langs` and take the best offline language if it has at least 10%.
-Otherwise name the language found ("This looks like Dutch") instead of
-"Couldn't identify a supported language". See #1 for ambiguous words.
+Implemented in #70 (`offline.py`, unit tests, and real `langdetect` probe in
+the Ubuntu 26.04 container). `offline.detect()` now uses
+`langdetect.detect_langs()` with `DetectorFactory.seed = 0`, picks the best
+supported offline language when its probability is at least 10% (mapping
+`no` -> `nb` and `zh-cn`/`zh-tw` -> `zh` and ignoring unknown codes), and
+`translate_offline()` names supported non-offline detections (`"This looks like
+<Language>, which isn’t supported by your offline packs. Choose a source
+language or change providers."`). What remains: reconcile with #41 (word-count
+gate) and #65 (same-language guard), and test with real Argos packs + the
+optional `wordfreq` runtime on a live popup. See #1 for ambiguous words.
 
 ### The empty-selection errors still name the documented shortcut
 
@@ -315,10 +347,11 @@ the shortcut of an extension was not checked, so the README also gives the
 
 ### Formalize the worker command-line contract
 
-`data/bellelangue` safely validates arguments, but `bellelangue.worker.main`
-assumes its caller supplies the image flag. Define the helper's argument
-contract, return useful usage errors and keep stdin/stdout suitable for pipes.
-This is low priority unless the helper becomes a supported CLI.
+Implemented in #76 (`worker.main(argv=None)` validates `--selection` / `--area`,
+prints `Usage: bellelangue [--settings | --selection | --area]` to stderr and
+exits with code 2 on invalid flags while keeping stdin/stdout pipes intact, with
+unit tests). Coordinate with #61/#59 when merging `worker.py`; no further CLI
+work is needed unless the helper becomes a broader supported CLI.
 
 ### Provider failures: implemented, live verification still missing
 
@@ -329,38 +362,36 @@ bodies, arbitrary header text, credentials and endpoints never reach the
 message. Unit tests cover every class and two loopback fixtures exercise the
 real response/header path. No live provider was contacted, so a real 401,
 429 or 5xx with an account remains a verification step, not an implementation
-gap. The contextual recovery buttons are #59's responsibility.
+gap. The contextual recovery buttons are #59's responsibility, and #76 adds the
+distinct `TimeoutError` message in `model.send` for hung models/servers.
 
-### Mark the current model and keep picker state
+### Mark the current model, generation-scope loads, and debounce catalog search
 
-The Models popover does not mark which catalog entry currently matches the
-editable Model ID, and a successful model list can replace the visible list
-while leaving the user unsure what is selected. Mark the current model with a
-check or selected state when it is present, keep the typed ID intact when a
-refresh fails, and expose loading, empty-catalog and error states beside the
-refresh action. Test custom endpoints, empty catalogs and a changed API key
-without contacting a real provider.
+Implemented in #77 (`model_picker.py`, `preferences.py`, `tests/test_model_picker.py`,
+and real GTK 4 headless container verification):
 
-Also generation-scope catalog requests. `ModelPicker.closed()` clears the
-pending event during blocking HTTP, a stale `loaded()` returns before restoring
-Refresh sensitivity, and rapid reopening can overlap requests. Every exit must
-restore the busy state; stale completions must not update a disposed picker or
-newer credentials. Test close/reopen, invalidation, failure and stale success.
-If cancellation must interrupt the socket itself, use an owned subprocess
-rather than a thread.
+- `_ModelList` (`Gio.ListModel`) and `_ModelItem` (`GObject.Object`) carry
+  `(name, current)`, render a check icon (`object-select-symbolic`) and
+  `"<name> (current model)"` tooltip on the active model, float it first without
+  duplicates, keep the typed Model ID intact when refresh fails or returns an
+  empty catalog, and show explicit loading, empty-catalog, no-match and error
+  states beside Refresh.
+- Catalog requests are generation-scoped (`_request_id`), `closed()` always
+  restores Refresh sensitivity, reopening while a request winds down shows
+  `"Loading models…"` instead of stacking loads, and `dispose()` (called from
+  `Preferences` `"closed"`) turns late idle callbacks into safe no-ops.
+- Search filtering is debounced by 90 ms (`SEARCH_DEBOUNCE_MS = 90`) on
+  `Gtk.SearchEntry`'s `"changed"` signal (not `"search-changed"`, which has
+  GTK's own 150 ms delay), flushes immediately on Enter, and cancels pending
+  timers on close, invalidation and disposal.
 
-### Debounce model catalog search
+What remains:
 
-`ModelPicker.filter_names()` scans the full catalog and constructs a fresh
-`Gtk.StringList` for every `search-changed` signal. A provider can supply up
-to 4,096 valid model IDs, so typing or pasting quickly can rebuild thousands of
-rows per keystroke.
-
-Debounce filtering by roughly 80–120 ms or use `Gtk.FilterListModel` with a
-custom filter so the model is not recreated on each key. Flush the pending
-filter immediately on Enter, cancel it on close/invalidate, and test a synthetic
-4,096-entry catalog with rapid input, Enter-before-debounce and close-before-
-debounce. Keep the existing selected-model visibility and stale-request rules.
+- If cancelling model discovery must interrupt an in-flight blocking socket
+  rather than discarding its result, move the HTTP request into an owned
+  subprocess instead of a daemon thread.
+- Reconcile #77 with #36 and #50 in `preferences.py`, and visually check popover
+  row spacing in a real HiDPI/high-contrast session.
 
 ### Coordinate offline pack installation across app instances
 
@@ -401,13 +432,13 @@ on a supported Linux system.
 
 ### Flatpak: the Shell settings schema may be missing
 
-`preferences.extension_status()` reads `org.gnome.shell` `enabled-extensions`
-with `Gio.Settings.new()` when the Shell does not know the extension. A missing
-schema aborts the process instead of raising, and the GNOME Platform runtime is
-not known to ship that schema (it belongs to gnome-shell). Look it up with
-`Gio.SettingsSchemaSource.get_default().lookup("org.gnome.shell", True)` first,
-or enable through the `org.gnome.Shell.Extensions` D-Bus call. Unverified: it
-needs a Flatpak run without the extension installed.
+Implemented in #71 (`_enable_extension_in_shell_settings()` looks up
+`org.gnome.shell` via `Gio.SettingsSchemaSource.get_default().lookup(..., True)`
+before calling `Gio.Settings.new()`, and `extension_status()` also guards empty
+`GetExtensionInfo` dicts during reload polling; verified with unit tests and
+real PyGObject `Gio.SettingsSchemaSource` in the Ubuntu 26.04 container). What
+remains: verify inside a real Flatpak sandbox on `org.gnome.Platform//50`
+without the host extension installed, and reconcile with #42/#49.
 
 ### Flatpak: check that `secret-tool` exists in the runtime
 
@@ -790,22 +821,31 @@ forms and split views first.
 
 ### Small wrong messages
 
-- A capture that recognised more than 4,000 characters says "Select up to
-  4,000 characters." Say that the area is too large and at most 4,000
-  characters can be translated.
-- "Couldn’t reach the provider. Check the server and API address." is also
-  shown when a local model did not answer within 60 s. Name the timeout and
-  suggest less text or a smaller model.
-- `offline.install()` sends the user agent `Bellelangue/0.1`; send
-  `bellelangue.__version__`.
+Implemented in #76 (unit tests pass):
+
+- Oversized OCR captures (>4,000 characters) now raise `"That area contains too
+  much text. Capture an area with at most 4,000 characters."` while ordinary
+  selections keep `"Select up to 4,000 characters."`.
+- Socket timeouts (`TimeoutError`) in `model.send()` now raise `"Translation
+  timed out waiting for the provider. Try less text or a smaller model."` (and
+  `"Loading the model list timed out. Check the server and try again."` during
+  discovery) instead of `"Couldn’t reach the provider..."`.
+- `offline.install()` now sends `f"Bellelangue/{__version__} (...)"` in its
+  `User-Agent` header instead of hardcoded `Bellelangue/0.1`.
+
+What remains: reconcile #76 with #69 (`model.send`), #59/#61 (`worker.py`) and
+#67 (`offline.py`), and verify live timeout / OCR / Argos requests.
 
 ### The desktop window has no timeout
 
-The Shell closes the popup after 120 s. The window waits until Stop is
-pressed: a local server that accepts the connection and never answers keeps
-Translate showing Stop for good. Give the window the same limit and message,
-or a longer one for loopback servers, and test with a server that never
-answers.
+Implemented in #74 (`TRANSLATION_TIMEOUT_SECONDS = 120`, `GLib.timeout_add_seconds`
+cancelled in `stop()`, stale-process guard, plus `parse_worker_state()` to reject
+non-dict JSON, non-string fields or unknown `detected` language codes; verified
+with unit tests and real GTK 4 + headless GNOME Shell 50.1 container tests
+against a hanging worker subprocess and a loopback HTTP server that accepts POST
+and never responds). What remains: preserve `TRANSLATION_TIMEOUT_SECONDS`,
+`_timed_out()`, and `parse_worker_state()` when reconciling desktop PRs (#7,
+#20, #35, #49, #59, #66, #73), and test a real 120-second hang on desktop.
 
 ### Popup margins mix scaled and unscaled pixels
 
@@ -818,11 +858,12 @@ headless monitor cannot be scaled, so this needs a real HiDPI session.
 
 ### Offline multi-line performance
 
-In `inference.run` each line makes a separate `translate_batch` call. Benchmark
-100 subtitle lines against grouping consecutive segments within the existing
-eight-item batch budget. Keep line indices, blank lines and long sentence
-boundaries through both pivot passes. Compare output and peak memory on real
-packs before enabling.
+Implemented in #57 (`inference.run` collects `(line_index, segment)` across all
+lines and translates in batches of up to eight segments while preserving blank
+lines, line order, and segment order; verified with mocked unit tests). What
+remains before merging: benchmark 100 subtitle lines on real Argos packs
+(including pivot passes) to compare translation output and peak memory against
+origin/main.
 
 ### Offline model loading
 
@@ -995,6 +1036,14 @@ What the GLM-5.4 harness met, so that the next one does not have to find it:
   style with `Adw.StyleManager.set_color_scheme()` for dark renders.
 - A screenshot can show the frame before the last change. Take two, a step
   apart, before judging a change.
+- In PyGObject, `GLib.timeout_add_seconds(interval, callback, *args)` takes the
+  interval first and the callable second (not `(priority, interval, lambda)`).
+- In GTK 4, `Gtk.StringObject` is a boxed type without a Python `__dict__` for
+  arbitrary attributes; use a small `GObject.Object` item + `Gio.ListModel`
+  subclass when rows need extra state (such as current-model marking in #77).
+- `Gtk.SearchEntry` emits `"search-changed"` only after its own 150 ms delay
+  and may skip programmatic edits before mapping; connect to `"changed"` when
+  layering a custom debounce timer (#77).
 
 The crux-alpha-free harness (#62) also established these details:
 
@@ -1151,6 +1200,42 @@ The crux-alpha-free harness (#62) also established these details:
   translation and "Offline language packs" render below the original; 55 unit
   tests pass. Real providers, real offline inference and light or
   high-contrast rendering were not tested.
+- PR #57 passed 60 mocked unit tests on macOS (including 6 new multi-line
+  batching tests in `tests/test_offline.py`). Real Argos Translate packs,
+  100-line subtitle benchmarking and peak memory on pivot passes were not
+  measured.
+- PR #70 passed 62 unit tests on macOS and in the Ubuntu 26.04 container, plus
+  real `langdetect` probes confirming `"Interdit de fumer"` resolves to French,
+  `"No smoking"` names Lithuanian, and Dutch/Japanese/Russian phrases name their
+  unsupported language. Full offline translation with downloaded Argos packs
+  and `wordfreq` was not tested.
+- PR #71 passed 62 unit tests on macOS and in the Ubuntu 26.04 container (8 new
+  `tests/test_preferences.py` tests) and verified real PyGObject
+  `Gio.SettingsSchemaSource.get_default().lookup("org.gnome.shell", True)`,
+  missing-schema lookup returning `None`, and `_enable_extension_in_shell_settings()`.
+  An actual Flatpak sandbox on `org.gnome.Platform//50` without the host
+  extension was not tested.
+- PR #74 passed 61 unit tests on macOS and in the headless GNOME Shell 50.1
+  Wayland container (7 new `tests/test_desktop.py` tests), plus an end-to-end
+  GTK 4 / libadwaita run verifying a hanging worker subprocess triggers the
+  desktop timeout and restores controls, manual Stop clears the timer, a real
+  loopback hanging HTTP server finishes cleanly within the desktop timeout, and
+  malformed worker JSON / unknown `detected` codes pass through `completed()`
+  and `display()` without error. A full 120-second live remote hang was not
+  tested.
+- PR #76 passed 58 unit tests on macOS (4 new tests covering `TimeoutError` vs
+  `ConnectionRefusedError` for translation/discovery, oversized OCR vs
+  selection error messages, `bellelangue.__version__` in the Argos User-Agent,
+  and `worker.main(argv=None)` CLI flag validation). Live remote timeouts,
+  >4,000-character Tesseract captures and real Argos downloads were not tested.
+- PR #77 passed 58 unit tests on macOS (4 new `tests/test_model_picker.py`
+  tests) and ran a real GTK 4 / libadwaita test in the headless GNOME Shell
+  50.1 Wayland container verifying `_ModelList`/`_ModelItem` over 4,096 entries,
+  check-icon/tooltip binding via `setup_item`/`bind_item`, 90 ms `GLib.timeout_add`
+  debounce coalescing rapid edits, immediate Enter flush, close cancelling
+  pending timers, and `Preferences` dialog `picker.dispose()` guarding late
+  callbacks. Live remote/local model-catalog HTTP requests and HiDPI visual
+  popover inspection were not tested.
 
 - The GLM-5.4 pull requests (#58, #59, #60, #61, #63, #65 to #68) ran their
   unit tests on the Mac and in this image. Popup and window states were driven
