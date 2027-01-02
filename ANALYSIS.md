@@ -44,9 +44,25 @@ These are implemented but not merged:
 - [#32](https://github.com/L-K-M/Bellelangue/pull/32): open the popup's original in the window to correct it.
 - [#33](https://github.com/L-K-M/Bellelangue/pull/33): remove language packs in Settings.
 - [#37](https://github.com/L-K-M/Bellelangue/pull/37): lighter type for long translations, growing text field, character count.
+- [#20](https://github.com/L-K-M/Bellelangue/pull/20): show a live 4,000-character
+  counter, Clear and Swap in the desktop composer, distinguish errors from notes,
+  offer Settings recovery, report loading state, and update copy/speech
+  accessibility names.
+- [#26](https://github.com/L-K-M/Bellelangue/pull/26): make the popup language
+  picker searchable, keep keyboard focus on visible controls, add a check mark
+  for the current language, add popup Swap for an existing translation, and
+  quiet the button hierarchy.
+- [#36](https://github.com/L-K-M/Bellelangue/pull/36): expand first-run offline
+  packs, clarify immediate downloads versus Save, simplify offline provider
+  copy, and guard delayed OCR and extension-status callbacks after disposal.
+- [#38](https://github.com/L-K-M/Bellelangue/pull/38): write the offline runtime
+  stamp atomically and make Python-venv, pip and import setup cancellable with
+  phase progress.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
-#30 and #32, and #31 with #32 and #37. In each case keep both sides.
+#30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
+overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
+implementation and preserve tests or accessibility details from both sides.
 In `ocr.recognize` from #10, also pass `run=process.run` from #15.
 
 ## Correctness and recovery
@@ -105,6 +121,15 @@ word lists catch these two, but not if the offline engine is out of date. Use
 `detect_langs` and take the best offline language if it has at least 10%.
 Otherwise name the language found ("This looks like Dutch") instead of
 "Couldn't identify a supported language". See #1 for ambiguous words.
+
+### Show when an offline translation uses a pivot
+
+French → German uses the `fr_en` and `en_de` packs, so the intermediate English
+step can change meaning without the user knowing which route ran. Return the
+actual pack codes from `offline.translate_offline` and show a quiet note such as
+“Via English” beside the result or language pair. Keep it informational, not
+an error, and preserve the same note wording in the desktop window and popup.
+Test direct routes, pivot routes, missing packs and same-language failures.
 
 ### The shortcuts shown in the window are fixed
 
@@ -241,6 +266,16 @@ breaks when expanded. Do not add it to ordinary selections. Model dictionary
 and idiom notes are selectable in the desktop window but not separately
 copyable in the popup; add a note-copy action only if real use shows the main
 Copy translation action is insufficient.
+
+### Copy action shortcuts without stealing text editing
+
+The popup supports Ctrl+C for its translation, but copying the original or
+starting speech still requires pointer movement or repeated Tab presses. Add
+explicit shortcuts for Copy original and Listen, and document them with the
+existing shortcut table. Leave Ctrl+C alone when focus is inside the language
+search or another editable field, and keep normal TextView copy behavior in the
+desktop window. Test the shortcuts in the popup, search entry and empty/error
+states.
 
 ### Phrase rehearsal
 
@@ -400,6 +435,18 @@ theme correctness from a successful CSS parse or from GTK alone.
   smoke-test the staged installations. The audit Mac has no GTK/GNOME Shell and
   no RPM, DEB or Flatpak build toolchain.
 
+### Keep a headless smoke harness in the repository
+
+The pure Python tests cannot catch startup-order exceptions, hidden-control
+focus traversal, compositor layout clipping or missing icons. Add a small
+container-driven harness that starts a disposable GNOME Shell session, stages
+the real GTK application and Shell extension, drives focus and clipboard with
+virtual devices, and captures composited frames through
+`Shell.Screenshot.screenshot_area`. Cover the empty and result desktop states,
+320 px width, popup search and no-match states, Escape and Ctrl+C. Run it through
+the shared container lock with explicit CPU and memory limits, and keep all
+fixtures synthetic and local.
+
 ### Headless verification performed on 2027-01-02
 
 - The 54 baseline tests pass on the Mac and in the Ubuntu 26.04 GNOME image.
@@ -411,6 +458,17 @@ theme correctness from a successful CSS parse or from GTK alone.
   Shell's eval API was not reliable; physical activation remains unverified.
 - No real Argos pack, paid provider, audio device, Orca session, native RPM,
   DEB or Flatpak installation was used. No device was installed or modified.
+- PR #20 rendered the empty and translated desktop states at 558 px and 320 px,
+  and exercised the 4,000/4,001-character boundary, Clear, Swap, error recovery
+  and copy feedback in the headless container.
+- PR #26 loaded the real extension, filtered the language picker, verified
+  Down/Up focus movement, Enter selection, Escape, search-field Ctrl+C and copy
+  accessibility names, and captured the translation and picker at 408 px.
+- PR #36 rendered the first-run Settings dialog and verified that delayed OCR
+  and extension-status callbacks do nothing after their owners close.
+- PR #38 added three runtime tests, bringing that branch to 57 passing tests;
+  one test cancels a real long-running child process, and another verifies that
+  cancellation never writes the runtime readiness stamp.
 
 ## Offline multi-line performance
 
