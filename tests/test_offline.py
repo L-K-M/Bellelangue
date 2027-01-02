@@ -1,6 +1,9 @@
 import hashlib
 import io
+import sys
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -67,7 +70,7 @@ class OfflineTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(offline, "ROOT", Path(folder)),
             patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
-            patch("bellelangue.offline.subprocess.run"),
+            patch("bellelangue.offline._run_setup"),
         ):
             offline.PYTHON.parent.mkdir(parents=True)
             offline.PYTHON.touch()
@@ -76,6 +79,42 @@ class OfflineTests(unittest.TestCase):
             self.assertTrue(offline.runtime_ready())
             with patch.object(offline, "ENGINE", ("different",)):
                 self.assertFalse(offline.runtime_ready())
+
+    def test_runtime_setup_cancellation_stops_the_process_group(self):
+        cancelled = threading.Event()
+        timer = threading.Timer(0.2, cancelled.set)
+        timer.start()
+        started = time.monotonic()
+        try:
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                offline._run_setup(
+                    [sys.executable, "-c", "import time; time.sleep(30)"],
+                    cancelled.is_set,
+                )
+        finally:
+            timer.cancel()
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_cancelled_runtime_setup_does_not_start_a_process(self):
+        with patch("bellelangue.offline.subprocess.Popen") as popen:
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                offline._run_setup(["unused"], lambda: True)
+        popen.assert_not_called()
+
+    def test_cancellation_between_setup_steps_skips_the_rest(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch(
+                "bellelangue.offline._run_setup",
+                side_effect=[None, ValueError("Offline engine update cancelled.")],
+            ) as run,
+        ):
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                offline.prepare_runtime()
+        self.assertEqual(run.call_count, 2)
+        self.assertFalse((Path(folder) / "runtime/requirements").exists())
 
     def test_routes(self):
         self.assertEqual(offline.route("de", "fr"), ["de_en", "en_fr"])
