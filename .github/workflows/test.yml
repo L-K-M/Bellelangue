@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install what the app imports
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+            python3-pil python3-langdetect libglib2.0-dev-bin desktop-file-utils appstream nodejs
+
+      - name: Run the tests
+        run: python3 -m unittest discover -s tests
+
+      - name: Check the window, the extension and the metadata
+        run: |
+          python3 -c 'import bellelangue.desktop, bellelangue.worker'
+          cp extension/extension.js /tmp/extension.mjs
+          node --check /tmp/extension.mjs
+          glib-compile-schemas --strict --dry-run extension/schemas
+          desktop-file-validate data/ch.lkmc.Bellelangue.desktop
+          appstreamcli validate --no-net data/ch.lkmc.Bellelangue.metainfo.xml
