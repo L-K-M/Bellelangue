@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -17,6 +18,8 @@ ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "
 PYTHON = ROOT / "runtime/bin/python"
 INFERENCE = Path(__file__).with_name("inference.py")
 ENGINE = ("ctranslate2==4.9.4", "sentencepiece==0.2.3", "wordfreq==3.1.1")
+PACK_FILES = ("sentencepiece.model", "model/model.bin", "model/config.json")
+VOCABULARY_FILES = ("model/shared_vocabulary.json", "model/shared_vocabulary.txt")
 PAIRS = {
     # Argos package version, download size (MB), SHA-256.
     "fr_en": ("1_9", 67, "3b3052fee6bb1e8e8e632a26a723eb2a2c7710dfe73ba61ffd9b83e85d4f14c1"),
@@ -30,8 +33,18 @@ PAIRS = {
 }
 
 
+def complete_pack(pack):
+    return all((pack / name).is_file() for name in PACK_FILES) and any(
+        (pack / name).is_file() for name in VOCABULARY_FILES
+    )
+
+
+def pack_installed(pair):
+    return complete_pack(ROOT / "packs" / pair)
+
+
 def installed(pair):
-    return PYTHON.exists() and (ROOT / "packs" / pair / "model/model.bin").exists()
+    return PYTHON.exists() and pack_installed(pair)
 
 
 def label(pair):
@@ -98,8 +111,40 @@ def unpack(archive, folder, checksum):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(item) as source, path.open("xb") as output:
                     shutil.copyfileobj(source, output)
-    if not all((folder / name).exists() for name in ("sentencepiece.model", "model/model.bin")):
+    if not complete_pack(folder):
         raise ValueError("This pack is incomplete.")
+
+
+def _remove(path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _activate(staging, pair):
+    """Replace an incomplete pack only after its successor is fully staged."""
+    if pack_installed(pair):
+        return
+    destination = ROOT / "packs" / pair
+    backup = destination.with_name(f".{pair}.backup-{uuid.uuid4().hex}")
+    replaced = False
+    try:
+        if destination.exists() or destination.is_symlink():
+            destination.rename(backup)
+            replaced = True
+        Path(staging).rename(destination)
+    except OSError:
+        if replaced and (backup.exists() or backup.is_symlink()) and not destination.exists():
+            backup.rename(destination)
+        raise
+    else:
+        if replaced:
+            try:
+                _remove(backup)
+            except OSError:
+                # The new pack is active; an old incomplete backup is harmless.
+                pass
 
 
 def install(pair, progress=lambda *args: None, cancelled=lambda: False):
@@ -136,7 +181,7 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
             archive.seek(0)
             unpack(archive, Path(staging), digest)
             if not cancelled() and not installed(pair):
-                Path(staging).rename(packs / pair)
+                _activate(staging, pair)
         except (OSError, http.client.HTTPException, zipfile.BadZipFile):
             raise ValueError(
                 "Couldn’t download the pack. Check your connection and free space."
