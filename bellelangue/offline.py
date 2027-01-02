@@ -3,10 +3,12 @@
 import hashlib
 import http.client
 import os
+import signal
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -46,14 +48,57 @@ def runtime_ready():
         return False
 
 
-def prepare_runtime():
-    options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
+def _stop_setup(process):
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate()
+
+
+def _run_setup(args, cancelled):
+    if cancelled():
+        raise ValueError("Offline engine update cancelled.")
+    process = subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    started = time.monotonic()
+    try:
+        while True:
+            try:
+                process.communicate(timeout=0.1)
+                break
+            except subprocess.TimeoutExpired:
+                if cancelled():
+                    _stop_setup(process)
+                    raise ValueError("Offline engine update cancelled.") from None
+                if time.monotonic() - started > 180:
+                    _stop_setup(process)
+                    raise ValueError("Offline engine update timed out. Check your connection.") from None
+    except BaseException:
+        if process.poll() is None:
+            _stop_setup(process)
+        raise
+    if process.returncode:
+        raise ValueError("Couldn’t install the offline engine. Check Python, pip and access to PyPI.")
+
+
+def prepare_runtime(cancelled=lambda: False):
     try:
         # Re-running venv also repairs a partially installed interpreter.
-        subprocess.run(
-            [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
-        )
-        subprocess.run(
+        _run_setup([sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], cancelled)
+        _run_setup(
             [
                 PYTHON,
                 "-I",
@@ -65,11 +110,10 @@ def prepare_runtime():
                 "--only-binary=:all:",
                 *ENGINE,
             ],
-            check=True,
-            **options,
+            cancelled,
         )
-        subprocess.run(
-            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], check=True, **options
+        _run_setup(
+            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], cancelled
         )
         (ROOT / "runtime/requirements").write_text(
             "\n".join([sys.implementation.cache_tag, *ENGINE]), encoding="utf-8"
@@ -109,7 +153,7 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not runtime_ready():
         progress("Installing the offline engine…")
-        prepare_runtime()
+        prepare_runtime(cancelled)
     if cancelled() or installed(pair):
         return
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
