@@ -93,6 +93,7 @@ function scrollable(content, height) {
 export default class Bellelangue extends Extension {
     enable() {
         this._sequence ??= 0;
+        this._timeoutSeconds ??= 120;
         this._launcher = this.metadata['bellelangue-flatpak']
             ? ['/usr/bin/flatpak', 'run', 'ch.lkmc.Bellelangue']
             : [this.path.startsWith(GLib.get_home_dir() + '/.local/')
@@ -204,17 +205,23 @@ export default class Bellelangue extends Extension {
         this._show({busy: image ? 'Reading the screen…' : 'Translating…'});
         if (seq !== this._sequence)
             return;
-        const failed = {error: 'Couldn’t start Bellelangue. Check the installation.'};
+        // Launcher-level failures keep the request, so the sheet can offer Try again.
+        const retry = {
+            ...request,
+            ...(image ? {retryImage: image} : {}),
+            ...(this._languages ? {languages: this._languages} : {}),
+        };
+        const failed = {error: 'Couldn’t start Bellelangue. Check the installation.', ...retry};
         try {
             const task = Gio.Subprocess.new([...this._launcher, image ? '--area' : '--selection'],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
                 Gio.SubprocessFlags.STDERR_SILENCE);
             this._task = task;
-            this._timeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 120, () => {
+            this._timeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._timeoutSeconds, () => {
                 this._timeout = 0;
                 this._sequence++;
                 this._stopProcess();
-                this._show({error: 'Translation timed out. Try less text or another provider.'});
+                this._show({error: 'Translation timed out. Try less text or another provider.', ...retry});
                 return GLib.SOURCE_REMOVE;
             });
             const input = image ?? new GLib.Bytes(new TextEncoder().encode(JSON.stringify(request)));
@@ -240,6 +247,8 @@ export default class Bellelangue extends Extension {
 
     _show(state) {
         this._state = state;
+        if (state.languages)
+            this._languages = state.languages;
         if (!this._popup) {
             const popup = this._popup = column('bl-sheet');
             popup.reactive = true;
@@ -335,16 +344,28 @@ export default class Bellelangue extends Extension {
             }
         } else if (state.text) {
             const langs = state.languages;
-            const source = langs[state.detected] ?? langs[state.source] ?? 'Detect';
-            const from = languageButton(source, 'Translate from', () => this._draw('source'));
-            const into = languageButton(langs[state.target], 'Translate into', () => this._draw('target'));
-            if (restore === 'source')
+            let from = null;
+            let into = null;
+            if (langs) {
+                const source = langs[state.detected] ?? langs[state.source] ?? 'Detect';
+                from = languageButton(source, 'Translate from', () => this._draw('source'));
+                into = langs[state.target]
+                    ? languageButton(langs[state.target], 'Translate into', () => this._draw('target'))
+                    : languageButton('Translate into', 'Choose a target language', () => this._draw('target'));
+                top.add_child(from);
+                top.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: 14}));
+                top.add_child(into);
+            } else {
+                // A first request can fail before any response supplied the language list.
+                const pair = [state.source && state.source !== 'auto' ? state.source : '',
+                    state.target || ''].filter(Boolean).join(' → ');
+                if (pair)
+                    top.add_child(paragraph(pair, 'bl-heading'));
+            }
+            if (restore === 'source' && from)
                 focus = from;
-            if (restore === 'target')
+            if (restore === 'target' && into)
                 focus = into;
-            top.add_child(from);
-            top.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: 14}));
-            top.add_child(into);
             top.add_child(new St.Widget({x_expand: true}));
             top.add_child(settings);
             const original = new St.BoxLayout({style_class: 'bl-row'});
@@ -403,10 +424,10 @@ export default class Bellelangue extends Extension {
             if (voiceAvailable)
                 actions.add_child(button('Listen', b => this._listen(b, state.translation, state.target)));
             sheet.add_child(actions);
-        } else if (!pick && state.error && state.text) {
-            sheet.add_child(button('Try again', () => this._translate({
-                text: state.text, target: state.target, source: state.source,
-            })));
+        } else if (!pick && state.error && (state.text || state.retryImage)) {
+            sheet.add_child(button('Try again', () => state.text
+                ? this._translate({text: state.text, target: state.target, source: state.source})
+                : this._translate({}, state.retryImage)));
         }
         const [x, y, above] = this._anchor;
         const height = sheet.get_preferred_height(sheet.width)[1];
