@@ -1,5 +1,6 @@
 """On-demand, checksum-pinned Argos packs. Inference never downloads anything."""
 
+import fcntl
 import hashlib
 import http.client
 import os
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from .languages import LANGUAGES, OFFLINE
@@ -46,7 +48,28 @@ def runtime_ready():
         return False
 
 
+@contextmanager
+def installation_lock():
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (ROOT / "install.lock").open("a+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(
+                "Another offline installation is already running. Wait for it to finish."
+            ) from None
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def prepare_runtime():
+    with installation_lock():
+        _prepare_runtime()
+
+
+def _prepare_runtime():
     options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
     try:
         # Re-running venv also repairs a partially installed interpreter.
@@ -103,13 +126,18 @@ def unpack(archive, folder, checksum):
 
 
 def install(pair, progress=lambda *args: None, cancelled=lambda: False):
+    with installation_lock():
+        _install_unlocked(pair, progress, cancelled)
+
+
+def _install_unlocked(pair, progress=lambda *args: None, cancelled=lambda: False):
     version, size, digest = PAIRS[pair]
     url = f"https://argos-net.com/v1/translate-{pair}-{version}.argosmodel"
     packs = ROOT / "packs"
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not runtime_ready():
         progress("Installing the offline engine…")
-        prepare_runtime()
+        _prepare_runtime()
     if cancelled() or installed(pair):
         return
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
