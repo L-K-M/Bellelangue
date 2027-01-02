@@ -383,7 +383,10 @@ export default class Bellelangue extends Extension {
                 content.add_child(paragraph(state.note, 'bl-note'));
         } else {
             top.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
-            if (!state.busy)
+            top.add_child(new St.Widget({x_expand: true}));
+            if (state.busy)
+                top.add_child(button('Cancel', () => this._close()));
+            else
                 top.add_child(settings);
         }
         top.add_child(close);
