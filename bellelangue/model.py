@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlencode, urlsplit
 
 from .config import CONFIGURABLE, PROVIDERS, ollama_cloud, valid_model_id
+from .errors import ChoiceError, SettingsError
 from .languages import LANGUAGES
 
 LIMIT = 4000
@@ -32,7 +33,7 @@ def api_headers(settings, key, *, discovery=False):
         optional |= {"venice", "openrouter"}
     required = settings.use_key or settings.provider not in optional
     if (required and not key) or (key and not re.fullmatch(r"[!-~]+", key)):
-        raise ValueError("Enter a valid API key in Bellelangue settings.")
+        raise SettingsError("Enter a valid API key in Bellelangue settings.")
     headers = {"Accept": "application/json"}
     if settings.provider == "anthropic":
         headers["anthropic-version"] = "2023-06-01"
@@ -62,7 +63,8 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
                 raise ValueError(
                     f"Couldn’t load models (HTTP {response.status}). Check the API address and key."
                 )
-            raise ValueError(
+            problem = SettingsError if response.status in (401, 403) else ValueError
+            raise problem(
                 f"Provider returned HTTP {response.status}. Check the model, API key and quota."
             )
         raw = response.read(limit + 1)
@@ -213,7 +215,7 @@ def translate(settings, text, key=""):
     settings.validate()
     text = normalize_lines(text)
     if not text.strip() or len(text) > LIMIT or BAD.search(text):
-        raise ValueError("Select up to 4,000 characters of plain text.")
+        raise ChoiceError("Select up to 4,000 characters of plain text.")
     if settings.provider == "offline":
         from .offline import translate_offline
 
@@ -221,7 +223,7 @@ def translate(settings, text, key=""):
         note = ""
     else:
         if settings.remote and PRIVATE.search(text):
-            raise ValueError("Skipped text that may contain a secret. Use offline translation.")
+            raise SettingsError("Skipped text that may contain a secret. Use offline translation.")
         body, headers = request(settings, text, key)
         url = urlsplit(settings.url)
         data = send(url, url.path, headers, body)
