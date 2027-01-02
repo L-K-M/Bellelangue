@@ -178,6 +178,27 @@ class Window(Adw.ApplicationWindow):
             and not any(offline.installed(pair) for pair in offline.PAIRS)
         )
 
+    def edit(self, request):
+        """Open text from the popup, for example to correct a recognised word."""
+        text = request.get("text")
+        if not isinstance(text, str) or self.get_visible_dialog():
+            return
+        self.stop()
+        # Clear the old result before the languages change.
+        self.changed()
+        for menu, choices, code in (
+            (self.source, self.sources, request.get("source")),
+            (self.target, self.targets, request.get("target")),
+        ):
+            if code in choices:
+                menu.set_selected(list(choices).index(code))
+        # Unlike set_text, this can be undone if it replaced something.
+        self.buffer.begin_user_action()
+        self.buffer.delete(*self.buffer.get_bounds())
+        self.buffer.insert(self.buffer.get_start_iter(), text)
+        self.buffer.end_user_action()
+        self.input.grab_focus()
+
     def configure(self, prefs):
         self.prefs = prefs
         self.targets = offline.OFFLINE if prefs.provider == "offline" else LANGUAGES
@@ -336,6 +357,30 @@ class Window(Adw.ApplicationWindow):
         self.input.grab_focus()
 
 
+def receive(stream, done):
+    """Read a request without blocking. Text never appears on the command line."""
+    data = bytearray()
+
+    def read(source, result):
+        try:
+            block = source.read_bytes_finish(result).get_data()
+        except GLib.Error:
+            return
+        data.extend(block)
+        if block and len(data) <= 65536:
+            source.read_bytes_async(16384, GLib.PRIORITY_DEFAULT, None, read)
+            return
+        try:
+            request = json.loads(data)
+        except (ValueError, RecursionError):
+            return
+        if isinstance(request, dict):
+            done(request)
+
+    if stream:
+        stream.read_bytes_async(16384, GLib.PRIORITY_DEFAULT, None, read)
+
+
 def main():
     app = Adw.Application(application_id=config.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
@@ -344,6 +389,8 @@ def main():
         window.present()
         if "--settings" in command.get_arguments():
             window.settings()
+        elif "--edit" in command.get_arguments():
+            receive(command.get_stdin(), window.edit)
         return 0
 
     app.connect("command-line", activate)

@@ -119,6 +119,24 @@ export default class Bellelangue extends Extension {
         this._keys = null;
     }
 
+    /** Open the window in front. Without a token, GNOME only says that it is ready. */
+    _openWindow(option, request = null) {
+        this._close();
+        try {
+            const launcher = new Gio.SubprocessLauncher({
+                flags: request ? Gio.SubprocessFlags.STDIN_PIPE : Gio.SubprocessFlags.NONE,
+            });
+            const token = global.create_app_launch_context(0, -1).get_startup_notify_id(null, []);
+            if (token)
+                launcher.setenv('XDG_ACTIVATION_TOKEN', token, true);
+            const task = launcher.spawnv([...this._launcher, option]);
+            if (request)
+                task.communicate_utf8_async(JSON.stringify(request), null, null);
+        } catch {
+            this._show({error: 'Couldn’t start Bellelangue. Check the installation.'});
+        }
+    }
+
     _stopProcess() {
         this._task?.force_exit();
         this._task = null;
@@ -317,10 +335,7 @@ export default class Bellelangue extends Extension {
         const content = column('bl-content');
         let focus = sheet;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
-        const settings = button('Settings', () => {
-            this._close();
-            Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
-        }, 'emblem-system-symbolic');
+        const settings = button('Settings', () => this._openWindow('--settings'), 'emblem-system-symbolic');
         if (pick) {
             top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
             top.add_child(paragraph(pick === 'source' ? 'Translate from' : 'Translate into', 'bl-heading'));
@@ -373,6 +388,9 @@ export default class Bellelangue extends Extension {
                 original.add_child(button('Listen to original',
                     b => this._listen(b, state.text, code, true), 'audio-volume-high-symbolic'));
             }
+            original.add_child(button('Edit original', () => this._openWindow('--edit', {
+                text: state.text, source: state.source, target: state.target,
+            }), 'document-edit-symbolic'));
             original.add_child(button('Copy original', b => this._copy(state.text, b), 'edit-copy-symbolic'));
             for (const child of controls(original))
                 child.y_align = Clutter.ActorAlign.START;
