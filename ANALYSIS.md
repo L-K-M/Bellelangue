@@ -75,6 +75,14 @@ These are implemented but not merged:
 - [#45](https://github.com/L-K-M/Bellelangue/pull/45): add a pinned search field,
   live language filtering, Enter selection, and Escape back-navigation to the
   Shell picker.
+- [#14](https://github.com/L-K-M/Bellelangue/pull/14): require complete offline
+  model/config/vocabulary files and repair partial packs with staged rollback.
+- [#18](https://github.com/L-K-M/Bellelangue/pull/18): make the default shortcut
+  modifier order match the documentation in wide and narrow GTK layouts.
+- [#24](https://github.com/L-K-M/Bellelangue/pull/24): swap directions in the
+  window and popup using an explicit or detected source language.
+- [#40](https://github.com/L-K-M/Bellelangue/pull/40): add a native main menu,
+  About dialog, scrolling shortcut reference, and Ctrl+Q.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
@@ -88,6 +96,12 @@ deliberately: #21, #23 and #25 all touch `desktop.py` and overlap #20, #31,
 and #39 and #45 both touch the popup and overlap each other as well as #26,
 #29, #30 and #32. Keep the more complete behaviour, preserve the explicit
 accessible names and focus handling, and retain tests from each branch.
+
+Additional overlaps: #14 belongs with #33 and the pack-installation locking
+work; #18 and #40 touch `desktop.py` and overlap the desktop composer PRs;
+#24 overlaps #20, #26 and #31. Preserve #14's vocabulary checks and rollback,
+#18's rendered label order, #24's unresolved-detection guard, and #40's native
+actions and narrow-dialog tests when choosing the more complete implementations.
 
 ## Correctness and recovery
 
@@ -195,6 +209,14 @@ refresh fails, and expose loading, empty-catalog and error states beside the
 refresh action. Test custom endpoints, empty catalogs and a changed API key
 without contacting a real provider.
 
+Also generation-scope catalog requests. `ModelPicker.closed()` clears the
+pending event during blocking HTTP, a stale `loaded()` returns before restoring
+Refresh sensitivity, and rapid reopening can overlap requests. Every exit must
+restore the busy state; stale completions must not update a disposed picker or
+newer credentials. Test close/reopen, invalidation, failure and stale success.
+If cancellation must interrupt the socket itself, use an owned subprocess
+rather than a thread.
+
 ### Coordinate offline pack installation across app instances
 
 Settings disables its page during a download, but two Bellelangue processes
@@ -208,6 +230,16 @@ lock, publish atomically without replacing a valid pack, and check
 cancellation between preparation phases. Test concurrent installers,
 cancellation during preparation and failed extraction. Keep partial models
 invisible and preserve a working existing installation.
+
+### Version offline packs for verified updates
+
+`PAIRS` contains versions and digests, but installations store no pack version,
+so a valid older pack cannot be distinguished from the currently pinned one.
+#14 repairs incomplete packs but does not solve updates. Persist the version and
+digest only after atomic activation, offer Update when the pin changes, and
+keep the old valid pack on download or activation failure. Coordinate this with
+the installation lock and #33 removal. Test upgrade, cancellation, corrupt
+metadata and two app instances.
 
 ## Popup and desktop interaction
 
@@ -301,6 +333,12 @@ and idiom notes are selectable in the desktop window but not separately
 copyable in the popup; add a note-copy action only if real use shows the main
 Copy translation action is insufficient.
 
+For long originals from any source, make the icon-only expansion toggle
+discoverable with More/Less text or a tooltip while preserving focus and scroll.
+The Shell speech failure state also needs an inline explanation and recovery,
+not only a “Voice unavailable” button. Copy accessibility work is already open
+in #13, #20 and #26; do not duplicate it.
+
 ### Copy action shortcuts without stealing text editing
 
 The popup supports Ctrl+C for its translation, but copying the original or
@@ -384,9 +422,9 @@ come from iso-codes.
   shows none now. `docs/selection.png` and `docs/capture.png` can be used from a
   tagged address.
 - Remember the size of the window.
-- Add an About action with the version, shortcut reference, project link and a
-  plain statement of when text leaves the device. Keep it read-only and
-  native; do not turn it into a marketing page.
+- Add a plain statement of when text leaves the device to the native About
+  dialog from #40. Keep it read-only and native; do not turn it into a
+  marketing page.
 
 ### Keep delight subordinate to the translation
 
@@ -465,6 +503,11 @@ compare #39 with the warm-dark alternative in high contrast, at 200% text
 scaling, and with RTL text before selecting one direction. Do not infer theme
 correctness from a successful CSS parse or from GTK alone.
 
+Independent measurements of the current fixed dark palette found a lowest
+primary-button contrast of 5.68:1 and original-text contrast of 9.89:1. Basic
+dark-mode contrast is therefore strong; these numbers say nothing about light,
+high-contrast or user-theme appearance.
+
 ## Verification still needed
 
 - Render the changed Settings dialog and drive its scrollbar, focus traversal
@@ -478,6 +521,9 @@ correctness from a successful CSS parse or from GTK alone.
 - Build RPM, DEB and Flatpak artifacts in their supported Linux environments and
   smoke-test the staged installations. The audit Mac has no GTK/GNOME Shell and
   no RPM, DEB or Flatpak build toolchain.
+- Finish the residual PR checks: #24 at 380px, #40 with physical Ctrl+Q, Orca
+  and external links, and #14 with full real-pack inference and Settings repair
+  on supported distributions.
 
 ### Keep a headless smoke harness in the repository
 
@@ -500,8 +546,9 @@ fixtures synthetic and local.
 - The Shell extension loads and its language list renders in the headless
   session. The busy Stop control renders, but automated activation through
   Shell's eval API was not reliable; physical activation remains unverified.
-- No real Argos pack, paid provider, audio device, Orca session, native RPM,
-  DEB or Flatpak installation was used. No device was installed or modified.
+- No full Argos pack download or inference run, paid provider, audio device,
+  Orca session, native RPM, DEB or Flatpak installation was used. No device was
+  installed or modified.
 - PR #20 rendered the empty and translated desktop states at 558 px and 320 px,
   and exercised the 4,000/4,001-character boundary, Clear, Swap, error recovery
   and copy feedback in the headless container.
@@ -525,6 +572,20 @@ fixtures synthetic and local.
   PR #45 drove the real extension search entry through a virtual keyboard,
   verified live filtering, Enter selection and Escape back-navigation, and
   confirmed Ctrl+C remains local to the search field.
+- PR #14 passed 58 tests with synthetic repair/rollback fixtures. A bounded
+  65,536-byte range request confirmed the required model, config and JSON
+  vocabulary paths in the public French→English ZIP central directory; no full
+  pack was installed.
+- PR #18 passed 54 tests and rendered the documented Super + Alt modifier order
+  at the default GTK width and at 380px.
+- PR #24 passed 58 tests. Headless Shell verified swap visibility and an
+  `en → fr` request; GTK verified the same request and a default-width render.
+  Its 380px render remained blocked by the shared Docker queue. The broader
+  smoke test logged only the excluded, pre-existing PR #3 Ctrl+C exception.
+- PR #40 passed 54 tests and rendered the menu, icon-bearing About dialog and
+  shortcut reference through their real actions. All menu labels/actions were
+  inspected, and every shortcut row was reachable at 380px. Physical Ctrl+Q,
+  Orca and external links remain unchecked.
 
 ## Offline multi-line performance
 
