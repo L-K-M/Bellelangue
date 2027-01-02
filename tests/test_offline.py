@@ -117,3 +117,64 @@ class OfflineTests(unittest.TestCase):
         segments = list(inference.segments("example", tokenizer))
         self.assertTrue(all(len(s) <= 200 for s in segments))
         self.assertEqual([item for segment in segments for item in segment], tokens)
+
+
+class InferenceBatchingTests(unittest.TestCase):
+    class Result:
+        def __init__(self, tokens):
+            self.hypotheses = [[t for t in tokens]]
+
+    class Translator:
+        def __init__(self, calls):
+            self.calls = calls
+
+        def translate_batch(self, inputs, **kwargs):
+            self.calls.append(len(inputs))
+            return [InferenceBatchingTests.Result(inp) for inp in inputs]
+
+    def run_with_mocks(self, text):
+        calls = []
+        fake_ct = type("CT", (), {"Translator": lambda *a, **k: InferenceBatchingTests.Translator(calls)})()
+        fake_sp = type("SP", (), {
+            "SentencePieceProcessor": lambda *a, **k: type("SPP", (), {
+                "encode": lambda self, s, out_type=str: [] if s == "" else ["▁tok"],
+            })(),
+        })()
+        with patch.dict("sys.modules", {"ctranslate2": fake_ct, "sentencepiece": fake_sp}):
+            return inference.run(text, Path("/pack")), calls
+
+    def test_single_line_one_batch(self):
+        result, calls = self.run_with_mocks("Hello world")
+        self.assertEqual(result, "tok")
+        self.assertEqual(calls, [1])
+
+    def test_multiple_lines_batch_across_lines(self):
+        result, calls = self.run_with_mocks("a b c\nd e f g h i")
+        # 2 segments (one per line) fit in one batch
+        self.assertEqual(calls, [2])
+        self.assertEqual(result, "tok\ntok")
+
+    def test_many_lines_exceed_batch_of_eight(self):
+        lines = ["line %d" % i for i in range(10)]
+        result, calls = self.run_with_mocks("\n".join(lines))
+        # 10 segments: batches of 8, then 2
+        self.assertEqual(calls, [8, 2])
+        self.assertEqual(result, "tok\n" * 9 + "tok")
+
+    def test_blank_lines_are_preserved(self):
+        result, calls = self.run_with_mocks("x\n\ny")
+        # line 1 is blank: no segments; lines 0 and 2 have one each
+        self.assertEqual(calls, [2])
+        self.assertEqual(result, "tok\n\ntok")
+
+    def test_empty_text_returns_empty(self):
+        result, calls = self.run_with_mocks("")
+        self.assertEqual(result, "")
+        self.assertEqual(calls, [])
+
+    def test_line_order_preserved_with_many_segments(self):
+        lines = ["line %d" % i for i in range(12)]
+        result, calls = self.run_with_mocks("\n".join(lines))
+        # 12 segments: batches of 8, then 4
+        self.assertEqual(calls, [8, 4])
+        self.assertEqual(result, "tok\n" * 11 + "tok")
