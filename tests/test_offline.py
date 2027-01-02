@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from bellelangue import inference, offline
@@ -117,3 +118,115 @@ class OfflineTests(unittest.TestCase):
         segments = list(inference.segments("example", tokenizer))
         self.assertTrue(all(len(s) <= 200 for s in segments))
         self.assertEqual([item for segment in segments for item in segment], tokens)
+
+    def test_detect_prefers_supported_offline_language_at_ten_percent(self):
+        candidates = [
+            SimpleNamespace(lang="nl", prob=0.86),
+            SimpleNamespace(lang="fr", prob=0.14),
+        ]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+        ):
+            self.assertEqual(offline.detect("Interdit de fumer"), "fr")
+
+    def test_detect_keeps_dominant_offline_language(self):
+        candidates = [
+            SimpleNamespace(lang="de", prob=0.72),
+            SimpleNamespace(lang="en", prob=0.28),
+        ]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+        ):
+            self.assertEqual(offline.detect("ein normales Hotel"), "de")
+
+    def test_detect_returns_non_offline_language_when_no_offline_candidate_is_plausible(self):
+        candidates = [
+            SimpleNamespace(lang="nl", prob=0.98),
+            SimpleNamespace(lang="fr", prob=0.02),
+        ]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+        ):
+            self.assertEqual(offline.detect("Interdit de fumer"), "nl")
+
+    def test_detect_normalizes_regional_tags_and_filters_unknown_codes(self):
+        candidates = [
+            SimpleNamespace(lang="zh-cn", prob=0.92),
+            SimpleNamespace(lang="en", prob=0.08),
+            SimpleNamespace(lang="tlh", prob=0.99),
+            SimpleNamespace(lang="ja", prob=float("nan")),
+            SimpleNamespace(lang="ko", prob=True),
+        ]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+        ):
+            self.assertEqual(offline.detect("你好"), "zh")
+        regional_offline = [
+            SimpleNamespace(lang="fr-fr", prob=0.15),
+            SimpleNamespace(lang="nl", prob=0.85),
+        ]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=regional_offline),
+        ):
+            self.assertEqual(offline.detect("Interdit de fumer"), "fr")
+        norwegian = [SimpleNamespace(lang="no", prob=0.99)]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=norwegian),
+        ):
+            self.assertEqual(offline.detect("God morgen"), "nb")
+        candidates = [SimpleNamespace(lang="tlh", prob=0.99)]
+        with (
+            patch.object(offline, "PYTHON", Path("/nonexistent/python")),
+            patch.object(offline, "_langdetect_probabilities", return_value=candidates),
+        ):
+            self.assertEqual(offline.detect("unknown"), "")
+
+    def test_detect_langs_uses_deterministic_seed_and_handles_empty_or_error(self):
+        fake = SimpleNamespace(DetectorFactory=SimpleNamespace(seed=None), LangDetectException=ValueError)
+        seen = []
+
+        def detect_langs(text):
+            seen.append(fake.DetectorFactory.seed)
+            return [SimpleNamespace(lang="fr", prob=0.99)]
+
+        fake.detect_langs = detect_langs
+        with patch.dict("sys.modules", {"langdetect": fake}):
+            self.assertEqual(
+                offline._langdetect_probabilities("Bonjour tout le monde"),
+                [SimpleNamespace(lang="fr", prob=0.99)],
+            )
+        self.assertEqual(seen, [0])
+
+        def failing(text):
+            raise ValueError("no features")
+
+        fake.detect_langs = failing
+        with patch.dict("sys.modules", {"langdetect": fake}):
+            self.assertEqual(offline._langdetect_probabilities("123"), [])
+
+    def test_translate_offline_names_unsupported_detected_language(self):
+        with (
+            patch.object(offline, "detect", return_value="nl"),
+            self.assertRaisesRegex(ValueError, "This looks like Dutch.*offline packs"),
+        ):
+            offline.translate_offline("Interdit de fumer", "auto", "en")
+
+    def test_translate_offline_keeps_generic_message_when_language_unidentified(self):
+        with (
+            patch.object(offline, "detect", return_value=""),
+            self.assertRaisesRegex(ValueError, "Couldn’t identify a supported language"),
+        ):
+            offline.translate_offline("12345", "auto", "en")
+
+    def test_translate_offline_reports_detected_offline_target_language(self):
+        with (
+            patch.object(offline, "detect", return_value="en"),
+            self.assertRaisesRegex(ValueError, "Detected English"),
+        ):
+            offline.translate_offline("hello world", "auto", "en")
