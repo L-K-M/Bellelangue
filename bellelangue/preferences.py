@@ -150,11 +150,13 @@ class Preferences(Adw.Dialog):
         for pair, (_, size, _) in offline.PAIRS.items():
             row = Adw.ActionRow(title=offline.label(pair), subtitle=f"{size} MB")
             button = Gtk.Button(valign=Gtk.Align.CENTER)
-            button.connect("clicked", lambda _, p=pair: self.download(p))
+            button.connect("clicked", lambda _, p=pair: self.change_pack(p))
             self.pack_buttons[pair] = button
             row.add_suffix(button)
             self.packs.add_row(row)
         self.refresh_packs()
+        # Without a pack, downloading one is the first thing to do here.
+        self.packs.set_expanded(not any(offline.installed(pair) for pair in offline.PAIRS))
 
         self.sources, self.targets = SOURCES, LANGUAGES
         self.source = combo("Translate from", self.sources, prefs.source)
@@ -204,12 +206,42 @@ class Preferences(Adw.Dialog):
         for pair, button in self.pack_buttons.items():
             installed = offline.installed(pair)
             count += installed
-            button.set_label("Installed" if installed else "Download")
-            button.set_sensitive(not installed)
+            button.set_label("Remove…" if installed else "Download")
+            button.update_property(
+                [Gtk.AccessibleProperty.LABEL],
+                [f"{'Remove' if installed else 'Download'} {offline.label(pair)}"],
+            )
         self.engine_row.set_visible(count > 0 and not offline.runtime_ready())
         self.packs.set_subtitle(
             f"{count} installed" if count else "Download a pair to translate offline"
         )
+
+    def change_pack(self, pair):
+        if not offline.installed(pair):
+            self.download(pair)
+            return
+        size = offline.PAIRS[pair][1]
+        dialog = Adw.AlertDialog(
+            heading=f"Remove {offline.label(pair)}?",
+            body=f"This frees about {size} MB. You can download the pack again later.",
+            close_response="cancel",
+            default_response="cancel",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("remove", "Remove")
+        dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.connect("response::remove", lambda *_: self.remove_pack(pair))
+        dialog.present(self)
+
+    def remove_pack(self, pair):
+        self.packs.set_sensitive(False)
+
+        def done(_, problem):
+            self.packs.set_sensitive(True)
+            self.refresh_packs()
+            self.warn(problem)
+
+        background(lambda: offline.remove(pair), done)
 
     def cancel_download(self, *_):
         if self.cancel:
