@@ -84,7 +84,7 @@ function moveFocus(sheet, focus, key) {
 
 function scrollable(content, height) {
     const scroll = new St.ScrollView({style: 'max-height: ' + height + 'px;',
-        overlay_scrollbars: true});
+        overlay_scrollbars: false});
     scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
     scroll.set_child(content);
     return scroll;
@@ -378,7 +378,8 @@ export default class Bellelangue extends Extension {
                 child.y_align = Clutter.ActorAlign.START;
             content.add_child(original);
             if (state.translation)
-                content.add_child(paragraph(state.translation, 'bl-translation'));
+                content.add_child(paragraph(state.translation,
+                    [...state.translation].length > 180 ? 'bl-translation bl-long' : 'bl-translation'));
             if (state.note)
                 content.add_child(paragraph(state.note, 'bl-note'));
         } else {
