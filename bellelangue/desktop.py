@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
 from . import config, offline
-from .languages import LANGUAGES
+from .languages import LANGUAGES, swap_direction
 from .preferences import Preferences, background, extension_status, group, selected
 
 
@@ -54,7 +54,14 @@ class Window(Adw.ApplicationWindow):
         menus = Gtk.Box(spacing=10)
         self.source, self.target = dropdown("Translate from"), dropdown("Translate into")
         menus.append(self.source)
-        menus.append(Gtk.Image(icon_name="go-next-symbolic"))
+        self.swap = Gtk.Button(
+            icon_name="view-refresh-symbolic",
+            tooltip_text="Swap languages",
+            valign=Gtk.Align.CENTER,
+        )
+        self.swap.update_property([Gtk.AccessibleProperty.LABEL], ["Swap languages"])
+        self.swap.connect("clicked", self.swap_languages)
+        menus.append(self.swap)
         menus.append(self.target)
         box.append(menus)
         self.input = Gtk.TextView(
@@ -209,6 +216,41 @@ class Window(Adw.ApplicationWindow):
         )
         self.output.set_label("")
         self.note.set_label("")
+        self.update_swap()
+
+    def update_swap(self):
+        source_index = self.source.get_selected()
+        target_index = self.target.get_selected()
+        if source_index >= len(self.sources) or target_index >= len(self.targets):
+            self.swap.set_sensitive(False)
+            return
+        source = selected(self.source, self.sources)
+        target = selected(self.target, self.targets)
+        direction = swap_direction(source, target, self.detected)
+        self.swap.set_sensitive(direction is not None and self.pending is None)
+        if direction:
+            self.swap.set_tooltip_text("Swap languages")
+        elif source == "auto" and not self.detected:
+            self.swap.set_tooltip_text("Detect the source language before swapping")
+        else:
+            self.swap.set_tooltip_text("Choose two different languages to swap")
+
+    def swap_languages(self, *_):
+        if self.pending:
+            return
+        direction = swap_direction(
+            selected(self.source, self.sources),
+            selected(self.target, self.targets),
+            self.detected,
+        )
+        if not direction:
+            return
+        retranslate = self.result.get_visible() and self.go.get_sensitive()
+        source, target = direction
+        self.source.set_selected(list(self.sources).index(source))
+        self.target.set_selected(list(self.targets).index(target))
+        if retranslate:
+            self.translate()
 
     def copy_text(self, *_):
         self.get_clipboard().set(self.output.get_label())
@@ -280,6 +322,7 @@ class Window(Adw.ApplicationWindow):
         self.go.set_label("Translate")
         for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(True)
+        self.update_swap()
 
     def translate(self, *_):
         if self.pending:
@@ -295,7 +338,14 @@ class Window(Adw.ApplicationWindow):
         }
         self.result.set_visible(False)
         self.go.set_label("Stop")
-        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
+        for widget in (
+            self.source,
+            self.target,
+            self.input,
+            self.gear,
+            self.read_original,
+            self.swap,
+        ):
             widget.set_sensitive(False)
         try:
             self.pending = Gio.Subprocess.new(
@@ -333,6 +383,7 @@ class Window(Adw.ApplicationWindow):
         )
         if source and self.source.get_selected() == 0:
             self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
+        self.update_swap()
         self.input.grab_focus()
 
 

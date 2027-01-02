@@ -41,3 +41,11 @@ LANGUAGES = {code: name for code, _, name in CODES}
 OCR = {ocr: name for _, ocr, name in CODES}
 SOURCES = {"auto": "Detect language", **LANGUAGES}
 OFFLINE = {code: name for code, name in LANGUAGES.items() if code in {"en", "fr", "de", "it", "es"}}
+
+
+def swap_direction(source, target, detected=""):
+    """Return a reversible direction, or None when detection is unresolved."""
+    original = detected if source == "auto" else source
+    if original not in LANGUAGES or target not in LANGUAGES or original == target:
+        return None
+    return target, original
