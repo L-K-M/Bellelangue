@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import io
 import tempfile
@@ -43,6 +44,29 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(offline.detect("Merci"), "fr")
             self.assertNotIn("Merci", run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs["input"], "Merci")
+
+    def test_concurrent_installation_is_rejected_before_work(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(offline, "ROOT", Path(folder)):
+            held = (Path(folder) / "install.lock").open("a+b")
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with (
+                    patch("urllib.request.urlopen") as urlopen,
+                    self.assertRaisesRegex(ValueError, "already running"),
+                ):
+                    offline.install("fr_en")
+                with (
+                    patch("bellelangue.offline.subprocess.run") as run,
+                    self.assertRaisesRegex(ValueError, "already running"),
+                ):
+                    offline.prepare_runtime()
+                urlopen.assert_not_called()
+                run.assert_not_called()
+            finally:
+                fcntl.flock(held, fcntl.LOCK_UN)
+                held.close()
+            with offline.installation_lock():
+                pass
 
     def test_cancelled_pack_is_never_unpacked(self):
         with (
