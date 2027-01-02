@@ -160,7 +160,7 @@ class Window(Adw.ApplicationWindow):
         def done(message, problem):
             self.enable.set_sensitive(True)
             self.enable.set_visible(bool(problem or message))
-            self.shortcuts.set_description(problem or (message if enable else "") or "")
+            self.shortcuts.set_description(problem or message or "")
 
         background(lambda: extension_status(enable), done)
 
