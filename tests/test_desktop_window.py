@@ -84,3 +84,55 @@ class WindowConfigureTests(unittest.TestCase):
 
         self.assertFalse(window.result.get_visible())
         self.assertEqual(window.output.get_label(), "")
+
+    def test_saving_keeps_the_languages_the_result_was_made_with(self):
+        window = self.window()
+        window.target.set_selected(list(window.targets).index("de"))
+        window.display({
+            "translation": "Zug",
+            "detected": "en",
+            "source": "auto",
+            "target": "de",
+            "note": "",
+        })
+
+        window.configure(config.Settings())  # saved default target is still English
+
+        self.assertEqual(window.output.get_label(), "Zug")
+        self.assertTrue(window.result.get_visible())
+        self.assertEqual(desktop.selected(window.target, window.targets), "de")
+        self.assertEqual(desktop.selected(window.source, window.sources), "auto")
+        self.assertEqual(window.engine.get_label(), "English · Offline language packs")
+        spoken = []
+
+        class Speech:
+            def communicate_utf8_async(self, text, cancellable, callback):
+                pass
+
+            def force_exit(self):
+                pass
+
+        with patch.object(desktop.Gio, "Subprocess", type(
+            "Subprocess", (), {"new": staticmethod(lambda argv, flags: spoken.append(argv) or Speech())}
+        )):
+            window.listen(window.read_translation)
+        self.assertEqual(spoken[0][spoken[0].index("-v") + 1], "de")
+
+    def test_saving_clears_the_result_when_the_new_provider_lacks_its_languages(self):
+        window = self.window()
+        window.configure(self.remote_prefs())
+        window.target.set_selected(list(window.targets).index("ja"))
+        window.display({
+            "translation": "Zug",
+            "detected": "en",
+            "source": "auto",
+            "target": "ja",
+            "note": "",
+        })
+
+        window.configure(config.Settings())  # offline packs have no Japanese target
+
+        self.assertFalse(window.result.get_visible())
+        self.assertEqual(window.output.get_label(), "")
+        self.assertEqual(desktop.selected(window.target, window.targets), "en")
+        self.assertEqual(desktop.selected(window.source, window.sources), "auto")
