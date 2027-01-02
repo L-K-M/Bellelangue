@@ -42,6 +42,33 @@ def fake_run(list_stdout=b"", recognize_stdout=b"", recognize_returncode=0, reco
     return run
 
 
+class NameTests(unittest.TestCase):
+    def test_tesseract_packs_have_names(self):
+        from bellelangue.languages import CODES, OCR, OCR_NAMES
+
+        for code, expected in {
+            "eng": "English",
+            "chi_sim": "Chinese (Simplified)",
+            "chi_tra": "Chinese (Traditional)",
+            "jpn_vert": "Japanese (vertical)",
+            "srp_latn": "Serbian (Latin)",
+            "aze_cyrl": "Azerbaijani (Cyrillic)",
+            "deu_frak": "German (Fraktur)",
+            "tib": "Tibetan",
+            "kmr": "Kurmanji",
+        }.items():
+            with self.subTest(code=code):
+                self.assertEqual(OCR[code], expected)
+        self.assertEqual(len(OCR), len({ocr for _, ocr, _ in CODES} | set(OCR_NAMES)))
+        for code, name in OCR.items():
+            with self.subTest(code=code):
+                self.assertRegex(code, r"[a-z]{3}(?:_[a-z]+)*")
+                self.assertTrue(name.strip() and name.isprintable())
+        # Only the Simplified Chinese pack is shared with the translation list,
+        # where it gets the more precise name.
+        self.assertEqual({ocr for _, ocr, _ in CODES} & set(OCR_NAMES), {"chi_sim"})
+
+
 class LanguagesTests(unittest.TestCase):
     def test_returns_sorted_codes_without_osd_and_equ(self):
         output = f"{LIST_HEADER}\ndeu\neng\nosd\nequ\nchi_sim\n".encode()
