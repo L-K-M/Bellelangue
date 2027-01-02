@@ -9,6 +9,8 @@
 }
 .bl-content { spacing: 9px; padding: 0 5px; }
 .bl-heading { font-weight: bold; padding: 6px; }
+.bl-busy { spacing: 8px; }
+.bl-spinner { color: #f7d692; }
 .bl-original { color: #d5d2d4; }
 .bl-note { color: #f2d6a3; }
 .bl-translation {
@@ -17,7 +19,24 @@
   font-size: 1.22em;
   font-weight: 600;
 }
+.bl-error-box {
+  background-color: rgba(255,138,101,0.14);
+  border-radius: 10px;
+  padding: 9px 10px;
+  spacing: 8px;
+}
+.bl-error-icon { color: #ffab91; }
 .bl-error { color: #ffd9c7; }
+.bl-search {
+  background-color: #343236;
+  color: #fff;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 9px;
+  padding: 7px 10px;
+}
+.bl-search:focus { border-color: #f7d692; }
+.bl-search-icon { color: #d5d2d4; }
+.bl-empty { color: #d5d2d4; padding: 12px 6px; }
 .bl-row { spacing: 6px; }
 .bl-button {
   border-radius: 9px;

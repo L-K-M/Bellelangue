@@ -47,8 +47,12 @@ function languageButton(name, description, callback) {
 }
 
 function controls(actor) {
+    if (!actor.visible)
+        return [];
     if (actor instanceof St.Button)
         return [actor];
+    if (actor instanceof St.Entry)
+        return [actor.clutter_text];
     return actor.get_children().flatMap(controls);
 }
 
@@ -88,6 +92,18 @@ function scrollable(content, height) {
     scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
     scroll.set_child(content);
     return scroll;
+}
+
+function showActorInScroll(scroll, actor) {
+    const adjustment = scroll.vadjustment;
+    const [, actorY] = actor.get_transformed_position();
+    const [, viewportY] = scroll.get_transformed_position();
+    const bottom = actorY - viewportY + actor.height;
+    if (bottom > adjustment.page_size) {
+        adjustment.value = Math.min(
+            adjustment.upper - adjustment.page_size,
+            bottom - adjustment.page_size);
+    }
 }
 
 export default class Bellelangue extends Extension {
@@ -134,6 +150,10 @@ export default class Bellelangue extends Extension {
         this._state = null;
         this._copyButton = null;
         this._scroll = null;
+        this._monitor = null;
+        this._languageChoices = null;
+        this._languageSearch = null;
+        this._pickType = '';
         if (this._selector) {
             this._selector._grabHelper?.ungrab();
             this._selector = null;
@@ -151,6 +171,7 @@ export default class Bellelangue extends Extension {
         this._close();
         const seq = this._sequence;
         this._anchor = global.get_pointer().slice(0, 2);
+        this._monitor = global.display.get_current_monitor();
         if (name === 'selection') {
             this._timeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 4000, () => {
                 this._timeout = 0;
@@ -251,6 +272,14 @@ export default class Bellelangue extends Extension {
                 const key = event.get_key_symbol();
                 const focus = global.stage.key_focus;
                 if ([Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Down, Clutter.KEY_Up].includes(key)) {
+                    if (focus === this._languageSearch?.clutter_text) {
+                        if ([Clutter.KEY_Left, Clutter.KEY_Right].includes(key))
+                            return Clutter.EVENT_PROPAGATE;
+                        if (key === Clutter.KEY_Down) {
+                            this._focusLanguageChoice();
+                            return Clutter.EVENT_STOP;
+                        }
+                    }
                     moveFocus(popup, focus, key);
                     return Clutter.EVENT_STOP;
                 }
@@ -305,10 +334,14 @@ export default class Bellelangue extends Extension {
             this._stopProcess();
         this._copyButton = null;
         this._scroll = null;
+        this._languageChoices = null;
+        this._languageSearch = null;
+        this._pickType = '';
         sheet.destroy_all_children();
         const state = this._state;
         const voiceAvailable = GLib.file_test('/usr/bin/espeak-ng', GLib.FileTest.IS_EXECUTABLE);
-        const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
+        const monitor = this._monitor ?? global.display.get_current_monitor();
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor);
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         sheet.width = Math.min(408 * scale, area.width - 20 * scale);
         const limit = Math.min(320, Math.max(80, area.height / scale - 168));
@@ -316,6 +349,8 @@ export default class Bellelangue extends Extension {
         sheet.add_child(top);
         const content = column('bl-content');
         let focus = sheet;
+        let search = null;
+        let currentChoice = null;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
         const settings = button('Settings', () => {
             this._close();
@@ -325,14 +360,57 @@ export default class Bellelangue extends Extension {
             top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
             top.add_child(paragraph(pick === 'source' ? 'Translate from' : 'Translate into', 'bl-heading'));
             const languages = pick === 'source' ? {auto: 'Detect language', ...state.languages} : state.languages;
+            const choose = code => this._translate({
+                text: state.text, source: state.source, target: state.target, [pick]: code,
+            });
+            const choices = [];
             for (const [code, name] of Object.entries(languages)) {
-                const choice = button(name, () => this._translate({
-                    text: state.text, source: state.source, target: state.target, [pick]: code,
-                }), '', code === state[pick] ? 'bl-primary' : '');
+                const choice = button(name, () => choose(code), '',
+                    code === state[pick] ? 'bl-primary' : '');
                 content.add_child(choice);
+                choices.push({code, name, button: choice});
                 if (code === state[pick])
-                    focus = choice;
+                    currentChoice = choice;
             }
+            this._languageChoices = choices;
+            this._pickType = pick;
+            const empty = paragraph('No matching languages.', 'bl-empty');
+            empty.visible = false;
+            content.add_child(empty);
+            search = new St.Entry({
+                style_class: 'bl-search',
+                hint_text: 'Search languages…',
+                accessible_name: 'Search languages',
+                can_focus: true,
+                x_expand: true,
+            });
+            search.set_primary_icon(new St.Icon({
+                icon_name: 'edit-find-symbolic',
+                icon_size: 16,
+                style_class: 'bl-search-icon',
+            }));
+            const filter = () => {
+                const query = search.get_text().trim().toLowerCase();
+                let shown = 0;
+                for (const item of choices) {
+                    item.button.visible =
+                        !query || item.name.toLowerCase().includes(query);
+                    shown += item.button.visible;
+                }
+                empty.visible = !shown;
+                if (this._scroll)
+                    this._scroll.vadjustment.value = 0;
+            };
+            search.clutter_text.connect('text-changed', filter);
+            search.clutter_text.connect('activate', () => {
+                if (!search.get_text().trim())
+                    return;
+                const match = choices.find(item => item.button.visible);
+                if (match)
+                    choose(match.code);
+            });
+            this._languageSearch = search;
+            focus = search;
         } else if (state.text) {
             const langs = state.languages;
             const source = langs[state.detected] ?? langs[state.source] ?? 'Detect';
@@ -382,18 +460,60 @@ export default class Bellelangue extends Extension {
             if (state.note)
                 content.add_child(paragraph(state.note, 'bl-note'));
         } else {
-            top.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
+            const busy = new St.BoxLayout({
+                style_class: 'bl-busy',
+                x_expand: true,
+            });
+            if (state.busy) {
+                const spinner = new St.Icon({
+                    icon_name: 'view-refresh-symbolic',
+                    icon_size: 16,
+                    style_class: 'bl-spinner',
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                if (St.Settings.get().enable_animations) {
+                    const timeline = new Clutter.Timeline({duration: 900, repeat_count: -1});
+                    timeline.connect('new-frame', () => {
+                        const angle = timeline.get_progress() * 360;
+                        spinner.set_rotation_angle(Clutter.RotateAxis.Z_AXIS, angle);
+                    });
+                    spinner.connect('destroy', () => timeline.stop());
+                    timeline.start();
+                }
+                busy.add_child(spinner);
+            }
+            busy.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
+            top.add_child(busy);
             if (!state.busy)
                 top.add_child(settings);
         }
         top.add_child(close);
-        if (state.error && !pick)
-            content.add_child(paragraph(state.error, 'bl-error'));
+        if (state.error && !pick) {
+            const error = new St.BoxLayout({style_class: 'bl-error-box'});
+            error.add_child(new St.Icon({
+                icon_name: 'dialog-warning-symbolic',
+                icon_size: 16,
+                style_class: 'bl-error-icon',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            error.add_child(paragraph(state.error, 'bl-error'));
+            content.add_child(error);
+        }
         if (!state.busy) {
-            const scroll = this._scroll = scrollable(content, limit);
+            const scroll = this._scroll = scrollable(
+                content, pick ? Math.max(80, limit - 44) : limit);
+            if (search)
+                sheet.add_child(search);
             sheet.add_child(scroll);
             for (const child of controls(content))
                 child.connect('key-focus-in', () => ensureActorVisibleInScrollView(scroll, child));
+            if (currentChoice) {
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+                    if (this._scroll === scroll && currentChoice.visible)
+                        showActorInScroll(scroll, currentChoice);
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
         }
         if (!pick && state.translation) {
             const actions = new St.BoxLayout({style_class: 'bl-row'});
@@ -415,6 +535,14 @@ export default class Bellelangue extends Extension {
         sheet.set_position(Math.round(Math.max(area.x + 10, Math.min(x, area.x + area.width - sheet.width - 10))),
             Math.round(Math.max(area.y + 10, Math.min(topY, bottom - height))));
         focus.grab_key_focus();
+    }
+
+    _focusLanguageChoice() {
+        const choices = (this._languageChoices ?? []).filter(
+            item => item.button.visible);
+        const current = choices.find(
+            item => item.code === this._state?.[this._pickType]);
+        (current ?? choices[0])?.button.grab_key_focus();
     }
 
     _copy(text, widget) {
