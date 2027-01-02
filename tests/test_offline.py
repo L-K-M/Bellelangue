@@ -110,6 +110,26 @@ class OfflineTests(unittest.TestCase):
             self.assertFalse((root / "danger").exists())
             self.assertFalse((root / "pack/stanza").exists())
 
+    def test_only_real_sentence_ends_split_a_line(self):
+        for line in (
+            "Ich habe Dr. Müller getroffen.",
+            "Das gilt z. B. für Kinder.",
+            "Am 3. Mai ist geschlossen.",
+            "Brot, Käse usw. gibt es hier.",
+            "J. S. Bach was born in Eisenach.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(list(inference.sentences(line)), [line])
+        for line, parts in (
+            ("Er geht. Sie bleibt!  Warum?", ["Er geht.", "Sie bleibt!", "Warum?"]),
+            ("« Viens ! » Il part.", ["« Viens ! »", "Il part."]),
+            ("Since 1990. Then it closed.", ["Since 1990.", "Then it closed."]),
+            ("It is art. So am I. Good.", ["It is art.", "So am I.", "Good."]),
+            ("   ", []),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(list(inference.sentences(line)), parts)
+
     def test_long_line_does_not_truncate(self):
         tokenizer = Mock()
         tokens = ["▁one", "two"] * 401
