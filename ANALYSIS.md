@@ -24,6 +24,12 @@ These are implemented but not merged:
   translation visible when Settings cannot launch.
 - [#13](https://github.com/L-K-M/Bellelangue/pull/13): reset popup copy
   confirmations and cancel stale feedback timers.
+- [#4](https://github.com/L-K-M/Bellelangue/pull/4): declare the RPM's
+  `python3-venv` dependency for offline engine setup.
+- [#34](https://github.com/L-K-M/Bellelangue/pull/34): show an explicit Stop
+  action in busy popups.
+- [#35](https://github.com/L-K-M/Bellelangue/pull/35): bound and scroll long
+  desktop translations, separate errors from notes, and reset copy feedback.
 
 ## Correctness and recovery
 
@@ -88,6 +94,33 @@ assumes its caller supplies the image flag. Define the helper's argument
 contract, return useful usage errors and keep stdin/stdout suitable for pipes.
 This is low priority unless the helper becomes a supported CLI.
 
+### Make provider failures actionable without leaking diagnostics
+
+`inference.send()` reduces every non-200 response to one generic message.
+Users cannot distinguish an expired key from a rate limit or a provider
+outage, and a safe `Retry-After` value is discarded. Response bodies must
+remain private.
+
+Add sanitized messages for 401/403, 429 and 5xx. Include a retry delay only
+when `Retry-After` is a short, valid integer; never echo a body, arbitrary
+header, credential or endpoint. Keep retries manual for paid translations.
+Cover discovery and translation requests with a local HTTP fixture, including
+malformed and oversized headers.
+
+### Coordinate offline pack installation across app instances
+
+Settings disables its page during a download, but two Bellelangue processes
+can still prepare the runtime or download the same pack concurrently. The
+final staging-directory rename can collide. Cancellation also cannot
+interrupt runtime creation, pip, checksum verification or extraction.
+
+Serialize installation per Bellelangue data directory with a lock that can be
+cancelled while waiting. Recheck for an installed pack after acquiring the
+lock, publish atomically without replacing a valid pack, and check
+cancellation between preparation phases. Test concurrent installers,
+cancellation during preparation and failed extraction. Keep partial models
+invisible and preserve a working existing installation.
+
 ## Popup and desktop interaction
 
 ### Popup typography and narrow layouts
@@ -110,6 +143,30 @@ Never present the old translation as if it belongs to the new target. Restore
 focus to the control that initiated the change and keep the original available
 for copying. Test success, failure, cancellation and a second language change
 while the first request is still running.
+
+### Offer a direction before requesting an unavailable route
+
+Choosing an offline target can currently start work only to report a missing
+pack after detection. Compute the required direct or two-hop route first and
+offer the named packs and total download size. For a pivot route, state that
+the intermediate English step can lose meaning. Keep this separate from
+saving default languages and do not download without an explicit action.
+
+A companion Swap languages action should be disabled while the source is
+automatic or the reverse route is unavailable. Preserve the original, result
+scroll position and focus on success or failure.
+
+### Keep the desktop window in sync with external settings changes
+
+The worker reloads `settings.json` for every request, but the open desktop
+window updates its provider label and language menus only after its own
+Settings Save. A second app instance or an external edit can leave the UI
+describing a different provider from the one used for translation.
+
+Watch the config file with `Gio.FileMonitor`, reload after writes settle, and
+avoid replacing an in-progress edit. Test two windows, failed saves and a
+temporarily invalid file. The worker should continue to fail safely rather
+than sending text using partially updated settings.
 
 ### Make recovery actions contextual
 
@@ -166,6 +223,30 @@ menu that conceals the answer and lets Listen replay the original. Reveal in
 place, keep focus, clear on edits and never retain history or resend text.
 Validate demand before adding permanent controls.
 
+### Add optional, explicitly private conveniences
+
+- **Session-only recent directions:** reduce repeated visual hunting in the
+  37-language list without persisting text or cross-session history. A search
+  field is the lower-risk first experiment; keep arrows, Enter, Escape and
+  focus restoration intact.
+- **Offline readiness summary:** show whether the current direction is ready,
+  which runtime and packs are installed, and what is missing. Distinguish
+  installed from usable; avoid a permanent green status badge.
+- **Result announcements:** use a polite live region for completion without
+  reading private translation text unless requested. Verify with Orca.
+- **Shortcut help:** link to GNOME's own keyboard settings rather than
+  building a competing binding editor.
+- **Opt-in history:** only consider this as a separate privacy decision. Keep
+  the current no-history default, with explicit retention, delete-all and
+  secret filtering if it is ever implemented.
+
+### Keep delight subordinate to the translation
+
+Prefer a brief Copied acknowledgement to permanent label mutation, a compact
+pronunciation card for single words, and a one-click missing-direction setup
+flow. Do not add celebratory animation, decorative telemetry or marketing
+copy to routine translation work.
+
 ## Performance
 
 ### Offline multi-line performance
@@ -204,6 +285,27 @@ Each capture runs `tesseract --list-langs` before recognition, and Settings runs
 it once when opened. This is minor compared with OCR itself. Avoid caching
 across package installation or updates without an explicit refresh path.
 
+### OCR polarity and preprocessing cost
+
+`worker.read_image()` chooses inversion from the mean brightness of the whole
+capture. Mixed light/dark captures can therefore invert text into its
+background. Upscaling every small image also increases work on noisy input.
+
+Benchmark polarity detection and selective OCR retries on synthetic light,
+dark and mixed captures. Compare accuracy and runtime before adding another
+pass; never run multiple full-image OCR passes unconditionally. Preserve the
+existing image limits and in-memory handling.
+
+### Theme work needs a real Shell appearance comparison
+
+A simple replacement of the popup's fixed colors with St theme color names
+was prototyped but not shipped. The available headless Shell kept rendering
+the popup in a dark palette even when its panel and requested GTK theme were
+light, so the experiment did not prove an improvement. Preserve the current
+warm dark identity until a real GNOME session can compare light, dark and
+high-contrast appearances, including focus and text contrast. Do not infer
+theme correctness from a successful CSS parse or from GTK alone.
+
 ## Verification still needed
 
 - Render the changed Settings dialog and drive its scrollbar, focus traversal
@@ -217,6 +319,18 @@ across package installation or updates without an explicit refresh path.
 - Build RPM, DEB and Flatpak artifacts in their supported Linux environments and
   smoke-test the staged installations. The audit Mac has no GTK/GNOME Shell and
   no RPM, DEB or Flatpak build toolchain.
+
+### Headless verification performed on 2027-01-02
+
+- The 54 baseline tests pass on the Mac and in the Ubuntu 26.04 GNOME image.
+- The desktop branch passes 57 tests in that image, including three new GTK
+  tests. A 558×552 render with a long synthetic translation shows the result
+  scrollbar and keeps Translate plus Copy/Listen below it.
+- The Shell extension loads and its language list renders in the headless
+  session. The busy Stop control renders, but automated activation through
+  Shell's eval API was not reliable; physical activation remains unverified.
+- No real Argos pack, paid provider, audio device, Orca session, native RPM,
+  DEB or Flatpak installation was used. No device was installed or modified.
 
 
 ## Offline multi-line performance
