@@ -14,12 +14,39 @@ MAX_CATALOG = 4 * 1024 * 1024
 INVALID_CATALOG = "Couldn’t read the provider’s model list. Enter a model ID manually."
 BAD = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 PRIVATE = re.compile(
-    r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}"
+    r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|eyJ|xox[baprs]-)[\w-]{8,}"
     r"|\b(?:password|passphrase|secret|api[_ -]?key|token|authorization)\s*[:=]"
-    r"|\bbearer\s+\S+|\b[a-zA-Z0-9_-]{36,}\b|\b(?:\d[ -]?){13,19}\b",
+    r"|\bbearer\s+(?=\S*\d)[\w.~+/=-]{8,}|\bbearer\s+[\w.~+/=-]{20,}",
     re.IGNORECASE,
 )
+LONG_TOKEN = re.compile(r"\b[a-zA-Z0-9_-]{36,}\b")
+CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 INVALID = "The model returned an unreadable translation. Try another model."
+
+
+def random_looking(token):
+    """Separate keys from long compounds and web addresses made of words."""
+    parts = [part for part in re.split(r"[-_]", token) if part]
+    odd = [
+        part
+        for part in parts
+        if not (part.isalpha() and part[1:].islower()) and not (part.isdigit() and len(part) <= 4)
+    ]
+    return len(odd) > 0.3 * len(parts) or any(len(part) >= 20 for part in odd)
+
+
+def card_number(text):
+    digits = [int(c) for c in text if c.isdigit()]
+    doubled = [sum(divmod(2 * d, 10)) for d in digits[-2::-2]]
+    return (sum(digits[-1::-2]) + sum(doubled)) % 10 == 0
+
+
+def may_contain_secret(text):
+    return bool(
+        PRIVATE.search(text)
+        or any(random_looking(match.group()) for match in LONG_TOKEN.finditer(text))
+        or any(card_number(match.group()) for match in CARD.finditer(text))
+    )
 
 
 def normalize_lines(text):
@@ -220,7 +247,7 @@ def translate(settings, text, key=""):
         value, source = translate_offline(text, settings.source, settings.target)
         note = ""
     else:
-        if settings.remote and PRIVATE.search(text):
+        if settings.remote and may_contain_secret(text):
             raise ValueError("Skipped text that may contain a secret. Use offline translation.")
         body, headers = request(settings, text, key)
         url = urlsplit(settings.url)
