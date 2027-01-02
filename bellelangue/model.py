@@ -203,7 +203,13 @@ def parse(protocol, data):
             if data["choices"][0].get("finish_reason") not in (None, "stop"):
                 raise ValueError
             content = data["choices"][0]["message"]["content"]
-        item = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content))
+        if not isinstance(content, str):
+            raise ValueError
+        # Check fences only at the edges, even for long runs of whitespace.
+        content = content.strip()
+        if content.startswith("```"):
+            content = content[3:].removeprefix("json").lstrip()
+        item = json.loads(content.removesuffix("```").rstrip())
         return item["translation"], item.get("source", ""), item.get("note", "")
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, StopIteration, RecursionError):
         raise ValueError(INVALID) from None
