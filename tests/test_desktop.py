@@ -33,7 +33,7 @@ class DesktopTests(unittest.TestCase):
             (desktop.Gtk.PolicyType.NEVER, desktop.Gtk.PolicyType.AUTOMATIC),
         )
         self.window.display({"translation": "Hello. " * 1000})
-        self.assertLessEqual(self.window.output_scroll.get_preferred_size()[1], 240)
+        self.assertLessEqual(self.window.output_scroll.get_preferred_size()[1].height, 240)
         self.assertTrue(self.window.actions.get_visible())
 
     def test_errors_are_distinct_from_notes_and_recovery_keeps_text(self):
