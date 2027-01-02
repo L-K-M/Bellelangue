@@ -1,8 +1,11 @@
 import hashlib
 import io
+import os
 import tempfile
+import time
 import unittest
 import zipfile
+from collections import namedtuple
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -61,6 +64,56 @@ class OfflineTests(unittest.TestCase):
             self.assertFalse(list((Path(folder) / "packs").iterdir()))
             unpack.assert_not_called()
             prepare.assert_not_called()
+
+    def test_download_stops_before_it_fills_the_disk(self):
+        disk = namedtuple("usage", "total used free")(10**12, 1, 1_000 * 1_000_000 - 1)
+        with patch("shutil.disk_usage", return_value=disk) as usage:
+            self.assertIsNone(offline.enough_space("/packs", 999))  # exactly enough
+            with self.assertRaisesRegex(ValueError, "about 1000 MB is needed and 999 MB"):
+                offline.enough_space("/packs", 1000)
+            self.assertEqual(usage.call_args.args[0], "/packs")
+            usage.side_effect = OSError
+            self.assertIsNone(offline.enough_space("/packs", 5000))
+
+    @patch("bellelangue.offline.runtime_ready", return_value=True)
+    @patch("urllib.request.urlopen")
+    def test_pack_space_is_checked_before_the_download(self, open_url, _):
+        with tempfile.TemporaryDirectory() as folder, patch.object(offline, "ROOT", Path(folder)):
+            with patch.object(offline, "enough_space", side_effect=ValueError("full")) as space:
+                with self.assertRaisesRegex(ValueError, "full"):
+                    offline.install("de_en")
+            self.assertEqual(space.call_args.args[1], round(151 * offline.PACK))
+            open_url.assert_not_called()
+
+    @patch("bellelangue.offline.runtime_ready", return_value=False)
+    @patch("bellelangue.offline.prepare_runtime")
+    def test_engine_space_is_checked_before_the_engine(self, prepare, _):
+        with tempfile.TemporaryDirectory() as folder, patch.object(offline, "ROOT", Path(folder)):
+            with patch.object(offline, "enough_space", side_effect=ValueError("full")) as space:
+                with self.assertRaisesRegex(ValueError, "full"):
+                    offline.install("fr_en")
+            self.assertEqual(space.call_args.args[1], offline.ENGINE_MB)
+        prepare.assert_not_called()
+
+    def test_cut_off_downloads_are_cleaned_up_a_day_later(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as folder:
+            packs = Path(folder)
+            old, new = packs / "tmpold", packs / "tmpnew"
+            old.mkdir()
+            new.mkdir()
+            (old / "download.part").write_text("x")
+            (new / "download.part").write_text("x")
+            (packs / "tmpfile").write_text("x")
+            (packs / "fr_en").mkdir()
+            link = packs / "tmplink"
+            link.symlink_to(packs / "fr_en")
+            for path in (old, old / "download.part", packs / "tmpfile", link):
+                os.utime(path, (now - 2 * offline.DAY, now - 2 * offline.DAY), follow_symlinks=False)
+            offline.remove_leftovers(packs)
+            self.assertEqual(sorted(p.name for p in packs.iterdir()), ["fr_en", "tmpnew"])
+            self.assertTrue((new / "download.part").exists())
+            self.assertTrue((packs / "fr_en").is_dir())
 
     def test_runtime_stamp_matches_python_and_requirements(self):
         with (

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -28,6 +29,9 @@ PAIRS = {
     "en_it": ("1_0", 88, "dde2180001a47904ecbbd688a41e35db8a040e4fd5b52e4f29b4bb499516ab32"),
     "en_es": ("1_0", 88, "d698d0ef87ad70d5d184b7fa6965905bf4368f09a2bb9ffb165a79bac96af0c4"),
 }
+ENGINE_MB = 300  # wheels and installed files of a first download
+PACK = 2.5  # the archive and the unpacked pack together, in download sizes
+DAY = 24 * 60 * 60
 
 
 def installed(pair):
@@ -102,16 +106,50 @@ def unpack(archive, folder, checksum):
         raise ValueError("This pack is incomplete.")
 
 
+def enough_space(folder, needed):
+    """Stop before a download runs into a full disk, saying how much is missing."""
+    try:
+        free = shutil.disk_usage(folder).free // 1_000_000
+    except OSError:
+        return
+    if free < needed:
+        raise ValueError(
+            f"Not enough free space for this download: about {needed} MB is needed "
+            f"and {free} MB is available. Free some space and try again."
+        )
+
+
+def remove_leftovers(packs):
+    """Delete the staging files of a download that was cut off, once they are a day old.
+
+    A closed app cannot clean up. The age keeps the files of a download that another
+    Bellelangue window is running at this moment.
+    """
+    cutoff = time.time() - DAY
+    for path in packs.glob("tmp*"):
+        try:
+            if path.lstat().st_mtime < cutoff:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+        except OSError:
+            pass
+
+
 def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     version, size, digest = PAIRS[pair]
     url = f"https://argos-net.com/v1/translate-{pair}-{version}.argosmodel"
     packs = ROOT / "packs"
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
+    remove_leftovers(packs)
     if not runtime_ready():
+        enough_space(ROOT, ENGINE_MB)
         progress("Installing the offline engine…")
         prepare_runtime()
     if cancelled() or installed(pair):
         return
+    enough_space(packs, round(size * PACK))
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
         try:
             request = urllib.request.Request(
