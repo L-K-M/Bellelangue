@@ -129,12 +129,14 @@ class Window(Adw.ApplicationWindow):
         self.set_size_request(320, 340)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 460sp"))
         rows = []
-        for title, keys, shortcut in (
-            ("Translate selected text", "<Super><Alt>t", "Super + Alt + T"),
-            ("Translate a screen area", "<Super><Alt><Shift>t", "Super + Alt + Shift + T"),
+        for title, shortcut in (
+            ("Translate selected text", "Super + Alt + T"),
+            ("Translate a screen area", "Super + Alt + Shift + T"),
         ):
             row = Adw.ActionRow(title=title)
-            keycaps = Gtk.ShortcutLabel(accelerator=keys, valign=Gtk.Align.CENTER)
+            keycaps = Gtk.Label(
+                label=shortcut, valign=Gtk.Align.CENTER, css_classes=["dim-label"]
+            )
             row.add_suffix(keycaps)
             narrow.add_setter(keycaps, "visible", False)
             narrow.add_setter(row, "subtitle", shortcut)
