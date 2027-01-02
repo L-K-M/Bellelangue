@@ -83,6 +83,19 @@ These are implemented but not merged:
   window and popup using an explicit or detected source language.
 - [#40](https://github.com/L-K-M/Bellelangue/pull/40): add a native main menu,
   About dialog, scrolling shortcut reference, and Ctrl+Q.
+- [#22](https://github.com/L-K-M/Bellelangue/pull/22): run offline runtime
+  setup in cancellable phases, terminate the active child on Cancel, and write
+  the readiness stamp only after every phase succeeds.
+- [#43](https://github.com/L-K-M/Bellelangue/pull/43): add a live language
+  filter, reduced-motion-aware busy icon, distinct error callout, and popup
+  placement bound to the invocation monitor.
+- [#49](https://github.com/L-K-M/Bellelangue/pull/49): give the desktop
+  translator explicit composition hierarchy, swap, contextual Settings
+  recovery, accessible copy/speech feedback, Escape cancel/close, extension
+  status text, and a working `python3 -m bellelangue.desktop` entry point.
+- [#51](https://github.com/L-K-M/Bellelangue/pull/51): run Python compilation
+  and the unit tests on pull requests and `main` pushes. This duplicates #27;
+  keep the more complete workflow.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
@@ -102,6 +115,13 @@ work; #18 and #40 touch `desktop.py` and overlap the desktop composer PRs;
 #24 overlaps #20, #26 and #31. Preserve #14's vocabulary checks and rollback,
 #18's rendered label order, #24's unresolved-detection guard, and #40's native
 actions and narrow-dialog tests when choosing the more complete implementations.
+
+The four follow-ups from the latest pass add more overlaps: #22 with #8 and
+#38; #43 with #26, #29, #30, #32, #39 and #45; #49 with #20, #21, #23, #24,
+#25, #31, #35, #37 and #40; and #51 with #27. Preserve #43's invocation-monitor
+anchor and complete language filtering, #49's module worker command and
+accessible copied/stop states, and #22's mocked cancellation tests when
+choosing the stronger implementation.
 
 ## Correctness and recovery
 
@@ -217,6 +237,19 @@ newer credentials. Test close/reopen, invalidation, failure and stale success.
 If cancellation must interrupt the socket itself, use an owned subprocess
 rather than a thread.
 
+### Debounce model catalog search
+
+`ModelPicker.filter_names()` scans the full catalog and constructs a fresh
+`Gtk.StringList` for every `search-changed` signal. A provider can supply up
+to 4,096 valid model IDs, so typing or pasting quickly can rebuild thousands of
+rows per keystroke.
+
+Debounce filtering by roughly 80–120 ms or use `Gtk.FilterListModel` with a
+custom filter so the model is not recreated on each key. Flush the pending
+filter immediately on Enter, cancel it on close/invalidate, and test a synthetic
+4,096-entry catalog with rapid input, Enter-before-debounce and close-before-
+debounce. Keep the existing selected-model visibility and stale-request rules.
+
 ### Coordinate offline pack installation across app instances
 
 Settings disables its page during a download, but two Bellelangue processes
@@ -286,6 +319,14 @@ Keep the original/typed input visible on failure. Offer Settings only for
 setup-related errors and Try again only when retrying can help. Avoid turning
 every provider failure into a red banner. Test missing packs, invalid consent,
 offline providers, malformed model output and a failed retry.
+
+This review reproduced one deterministic case: with offline source `auto` and
+target French, French input returns `{"source":"auto","error":"Detected
+French. Choose a different source or target language."}` without a detected
+source. The popup still renders Try again, which repeats the identical request
+and fails again. Carry the detected source in the error state, suppress Retry
+for same-language and missing-pack failures, and test both paths alongside a
+transient provider failure that should remain retryable.
 
 ### Small remains of #15, #29 and #37
 
@@ -586,6 +627,23 @@ fixtures synthetic and local.
   shortcut reference through their real actions. All menu labels/actions were
   inspected, and every shortcut row was reachable at 380px. Physical Ctrl+Q,
   Orca and external links remain unchecked.
+- PR #22 passed 58 tests on the Mac. Mocked processes covered phase progress,
+  successful setup, termination on cancellation, failure without a stamp and a
+  timeout; no live PyPI/Argos transfer or GTK Cancel click was run.
+- PR #43 loaded the real extension in headless GNOME Shell 50.1 and verified
+  the translation, long-text, error, busy (reduced-motion and animated), picker,
+  filtered, Enter-selection, Down-selection, no-match and Escape states. The
+  current language was scrolled into view and the search field remained pinned.
+  The container exposed one virtual monitor, so physical multi-monitor
+  placement was not tested.
+- PR #49 rendered empty, translated, error, Settings and 320 px narrow desktop
+  states in GTK 4.22/libadwaita 1.9. It verified the `en → fr` swap state,
+  Ctrl+W, Escape cancellation and close, and module entry through the fallback
+  worker. A forced dark render was blocked because this headless container has
+  no colour-scheme portal; real audio, providers and packs were not used.
+- PR #51 ran the exact Python compile and 54-test commands locally and parsed
+  the workflow YAML. GitHub Actions could not run from the PR because the
+  workflow is not yet present on the base branch.
 
 ## Offline multi-line performance
 
