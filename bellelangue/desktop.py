@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from . import config, offline
 from .languages import LANGUAGES
@@ -25,11 +25,22 @@ def label(**props):
     return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **props)
 
 
+def apply_css():
+    provider = Gtk.CssProvider()
+    provider.load_from_data(
+        b"label.bellelangue-error { color: @error_color; font-weight: bold; }"
+    )
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.copy_feedback = 0
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
@@ -107,7 +118,16 @@ class Window(Adw.ApplicationWindow):
         box.append(controls)
         self.result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.output = label(selectable=True, css_classes=["title-3"])
+        self.output_scroll = Gtk.ScrolledWindow(
+            child=self.output,
+            min_content_height=72,
+            max_content_height=240,
+            propagate_natural_height=True,
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+        )
         self.note = label(selectable=True)
+        self.error = label(css_classes=["bellelangue-error"], visible=False)
         self.copy = Gtk.Button(label="Copy translation", halign=Gtk.Align.START)
         self.copy.connect("clicked", self.copy_text)
         self.read_translation = Gtk.Button(
@@ -118,7 +138,7 @@ class Window(Adw.ApplicationWindow):
         self.actions.append(self.copy)
         self.actions.append(self.read_translation)
         self.speech_error = label(visible=False)
-        for widget in (self.output, self.note, self.actions):
+        for widget in (self.output_scroll, self.note, self.error, self.actions):
             self.result.append(widget)
         box.append(self.result)
         box.append(self.speech_error)
@@ -209,10 +229,22 @@ class Window(Adw.ApplicationWindow):
         )
         self.output.set_label("")
         self.note.set_label("")
+        self.error.set_label("")
+        self.error.set_visible(False)
 
     def copy_text(self, *_):
+        if not self.output.get_label():
+            return
         self.get_clipboard().set(self.output.get_label())
         self.copy.set_label("Copied")
+        if self.copy_feedback:
+            GLib.source_remove(self.copy_feedback)
+        self.copy_feedback = GLib.timeout_add(1500, self.reset_copy)
+
+    def reset_copy(self):
+        self.copy_feedback = 0
+        self.copy.set_label("Copy translation")
+        return GLib.SOURCE_REMOVE
 
     def copy_input(self, *_):
         self.get_clipboard().set(self.buffer.get_text(*self.buffer.get_bounds(), False))
@@ -274,6 +306,10 @@ class Window(Adw.ApplicationWindow):
 
     def stop(self, *_):
         self.stop_speech()
+        if self.copy_feedback:
+            GLib.source_remove(self.copy_feedback)
+            self.copy_feedback = 0
+            self.reset_copy()
         if self.pending:
             self.pending.force_exit()
             self.pending = None
@@ -322,10 +358,16 @@ class Window(Adw.ApplicationWindow):
     def display(self, state):
         self.result.set_visible(True)
         self.output.set_visible("translation" in state)
+        self.output_scroll.set_visible("translation" in state)
         self.actions.set_visible("translation" in state)
         self.copy.set_label("Copy translation")
         self.output.set_label(state.get("translation", ""))
-        self.note.set_label(state.get("error") or state.get("note", ""))
+        self.output_scroll.get_vadjustment().set_value(0)
+        problem = state.get("error", "")
+        self.error.set_label(problem)
+        self.error.set_visible(bool(problem))
+        self.error.update_property([Gtk.AccessibleProperty.LABEL], ["Error" if problem else ""])
+        self.note.set_label("" if problem else state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
         source = self.detected = state.get("detected", "")
         self.read_original.set_visible(
@@ -341,6 +383,7 @@ def main():
 
     def activate(application, command):
         window = application.get_active_window() or Window(application)
+        apply_css(window.get_display())
         window.present()
         if "--settings" in command.get_arguments():
             window.settings()
