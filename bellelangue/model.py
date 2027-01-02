@@ -184,6 +184,35 @@ def request(settings, text, key):
     return body, headers
 
 
+def language_code(value):
+    """Models may answer "no", "pt_BR" or "German" when asked for an ISO 639-1 code."""
+    value = value.strip().casefold()
+    code = re.split(r"[-_]", value)[0]
+    code = {"no": "nb", "nn": "nb", "iw": "he"}.get(code, code)
+    names = {name.casefold(): known for known, name in LANGUAGES.items()}
+    return code if code in LANGUAGES else names.get(value, "")
+
+
+def answer(content):
+    """Small models put reasoning, a greeting or a code fence around the JSON."""
+    decoder = json.JSONDecoder(strict=False)
+    try:
+        item = decoder.decode(content)
+        if isinstance(item, dict):
+            return item
+    except ValueError:
+        pass
+    content = content.rpartition("</think>")[2]
+    for brace in re.finditer(r"\{", content):
+        try:
+            item, _ = decoder.raw_decode(content, brace.start())
+        except ValueError:
+            continue
+        if "translation" in item:
+            return item
+    raise ValueError(INVALID)
+
+
 def parse(protocol, data):
     try:
         if protocol == "deepl":
@@ -203,8 +232,8 @@ def parse(protocol, data):
             if data["choices"][0].get("finish_reason") not in (None, "stop"):
                 raise ValueError
             content = data["choices"][0]["message"]["content"]
-        item = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content))
-        return item["translation"], item.get("source", ""), item.get("note", "")
+        item = answer(content)
+        return item["translation"], item.get("source") or "", item.get("note") or ""
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, StopIteration, RecursionError):
         raise ValueError(INVALID) from None
 
@@ -236,9 +265,9 @@ def translate(settings, text, key=""):
         or len(note) > 2000
     ):
         raise ValueError(INVALID)
-    source = settings.source if settings.source != "auto" else source.lower().split("-")[0]
+    source = settings.source if settings.source != "auto" else language_code(source)
     return {
         "translation": value.strip(),
-        "detected": source if source in LANGUAGES else "",
+        "detected": source,
         "note": note.strip(),
     }

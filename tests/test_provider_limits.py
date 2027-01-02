@@ -99,6 +99,32 @@ class ProviderLimitTests(unittest.TestCase):
             translation,
         )
 
+    def test_talkative_models_are_understood(self):
+        for content in (
+            payload(),
+            f"```json\n{payload()}\n```",
+            f"Here is the translation:\n{payload()}\nLet me know if you need more.",
+            f'<think>Maybe {{"translation": "draft"}}? {{no}}</think>\n{payload()}',
+            '{"translation": "train", "source": "de", "note": null}',
+        ):
+            with self.subTest(content=content):
+                self.assert_valid("llama", self.envelope("llama", content))
+        self.assert_valid(
+            "llama", self.envelope("llama", '{"translation": "one\ntwo", "source": "de"}'), "one\ntwo"
+        )
+        self.assert_valid("llama", self.envelope("llama", payload("a </think> b")), "a </think> b")
+        for content in ("train", "[]", '{"source": "de"}', '{"translation": null}', "{" * 5000, None):
+            with self.subTest(content=content):
+                self.assert_invalid("llama", self.envelope("llama", content))
+
+    def test_language_names_and_variants(self):
+        for value, code in (
+            ("DE", "de"), ("pt-BR", "pt"), ("zh_Hans", "zh"), ("no", "nb"), ("German", "de"),
+            ("Klingon", ""), ("", ""),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(model.language_code(value), code)
+
     def test_other_c0_controls_remain_blocked(self):
         blocked = [chr(value) for value in range(32) if chr(value) not in "\t\n\r"]
         for control in blocked:
