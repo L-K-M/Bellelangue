@@ -122,6 +122,30 @@ These are implemented but not merged:
 - [#56](https://github.com/L-K-M/Bellelangue/pull/56): restore copy labels and
   icons in the desktop window and popup two seconds after use.
 
+The nine pull requests of the GLM-5.4 review:
+
+- [#58](https://github.com/L-K-M/Bellelangue/pull/58): rebuild the offline engine when the Python it was built with
+  is gone or another version, count packs as installed while the engine is
+  broken, and offer Repair offline engine in Settings.
+- [#59](https://github.com/L-K-M/Bellelangue/pull/59): name the action for a failed translation (Open Settings, Try
+  again or none) in a new `errors.py` and an `action` key of the worker; show
+  it in popup and window; errors in the window get the error colour.
+- [#60](https://github.com/L-K-M/Bellelangue/pull/60): read two or three columns of prose in a capture one after the
+  other, from Tesseract's word boxes; rows that are table cells or labels stay
+  whole.
+- [#61](https://github.com/L-K-M/Bellelangue/pull/61): join the hard line breaks of a wrapped selection before
+  translation; the original is returned as selected.
+- [#63](https://github.com/L-K-M/Bellelangue/pull/63): show the shortcuts that are in force, follow changes while the
+  window is open, say "Not set" for a removed binding, and spell them out in
+  the README's order on narrow windows.
+- [#65](https://github.com/L-K-M/Bellelangue/pull/65): refuse a translation from a language into itself before any
+  request, with a neutral wording for a chosen pair.
+- [#66](https://github.com/L-K-M/Bellelangue/pull/66): open the window as large as it was last closed (`window.json`).
+- [#67](https://github.com/L-K-M/Bellelangue/pull/67): check the free space before the engine and before a pack
+  download, and delete the leftovers of a cut-off download after a day.
+- [#68](https://github.com/L-K-M/Bellelangue/pull/68): say "via English" in popup and window when an offline
+  translation went through a pivot.
+
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
 overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
@@ -168,6 +192,20 @@ migration tests, #48's lock contention test, #52's rendered counter layout,
 #54's explicit activation probe and #56's independent original/translation
 timer handling.
 
+The GLM-5.4 pull requests overlap as follows. #59 contains #58, #65 contains
+#59 and #68 contains #65: merge them in that order or squash the chain. #59
+overlaps #20, #23, #35, #43 and #49 on error recovery; #60 overlaps #10, #15
+and #53 in `ocr.recognize`; #61 shares `worker.process` with #15; #63 overlaps
+#18, #21, #40 and #49 on the shortcut rows; #66 shares the start of
+`Window.__init__` with the desktop PRs and its minimum width with #25; #67
+shares `offline.install` with #14, #22, #38, #46 and #48; #68 shares the
+language row of the popup with #24, #26 and #31 and `translate_offline` with
+#14 and #46. Whichever implementation is chosen, carry over `stale_runtime()`
+and the file-based `installed()` of #58, `errors.py` and the `action` key of
+#59, `layout.py` and the `tessedit_create_tsv=1` parameter of #60,
+`extension_settings()` of #63, `monitor_size()` of #66 and the space check of
+#67.
+
 ## Correctness and recovery
 
 ### Provider-specific language capabilities
@@ -203,19 +241,6 @@ Add staged-tree import and launcher smoke tests, then verify clean build
 dependencies in Fedora and Ubuntu build environments. Keep fixtures local and
 avoid contacting real providers.
 
-### Hard line breaks in selected text
-
-Text from a terminal, a mail or a PDF has a line break every 70 to 80
-characters, and `inference.run` translates line by line. With the German pack,
-one sentence over three lines became three unrelated fragments. #10 solves this
-for captures, where word positions are known. A selection has only text.
-
-Join a line with the next one if the next word would not have fitted into the
-longest line, at least half of the lines are that full, and the next line is no
-list item. Do it in `worker.process` only for the text that is translated, and
-keep the original as selected. `ocr.join` from #10 handles hyphens and Chinese.
-Test mail, a PDF paragraph, a poem, a list, source code and subtitles.
-
 ### Language detection outside the five offline languages
 
 `langdetect` knows 55 languages and can prefer one that no pack covers:
@@ -225,24 +250,16 @@ word lists catch these two, but not if the offline engine is out of date. Use
 Otherwise name the language found ("This looks like Dutch") instead of
 "Couldn't identify a supported language". See #1 for ambiguous words.
 
-### Show when an offline translation uses a pivot
+### The empty-selection errors still name the documented shortcut
 
-French → German uses the `fr_en` and `en_de` packs, so the intermediate English
-step can change meaning without the user knowing which route ran. Return the
-actual pack codes from `offline.translate_offline` and show a quiet note such as
-“Via English” beside the result or language pair. Keep it informational, not
-an error, and preserve the same note wording in the desktop window and popup.
-Test direct routes, pivot routes, missing packs and same-language failures.
-
-### The shortcuts shown in the window are fixed
-
-`desktop.py` always shows Super + Alt + T, also after somebody changed the
-shortcut with `gsettings`. GNOME Settings doesn't list shortcuts of extensions,
-so a link there doesn't help. Read the two keys from the extension's schema in
-its own folder (`Gio.SettingsSchemaSource.new_from_directory`), follow changes
-and show "Not set" for an empty one. The error for an empty selection in
-`worker.py` and `extension.js` names the shortcut too. Flatpak can't see the
-folder and needs a fallback.
+#63 shows the bindings that are in force in the window, follows changes and
+says "Not set". The errors "Select text or press Super + Alt + Shift + T to
+capture an area." in `worker.py` and in `extension.js` still name the
+documented shortcut. Read the binding there too, or leave the shortcut out of
+the sentence and point at the window. A Flatpak cannot see the schema of the
+host extension and keeps the documented defaults; whether GNOME Settings lists
+the shortcut of an extension was not checked, so the README also gives the
+`gsettings` command.
 
 ### Formalize the worker command-line contract
 
@@ -402,22 +419,26 @@ than sending text using partially updated settings.
 
 ### Make recovery actions contextual
 
-Several popup errors already offer Try again or name the missing pack. Desktop
-setup errors do not offer a Settings action, and a failed request can leave the
-user unsure whether their input is safe.
+#59 implements this with an `action` key in the result of the worker:
+`errors.SettingsError` (provider, key, consent, missing pack, broken engine, a
+recognition language, HTTP 401/403, text that may hold a secret) opens
+Settings, `errors.ChoiceError` (another language or text is needed, also for a
+language chosen equal to the target, #65) offers no button, and anything else
+is worth Try again. The window gives errors the error colour and the matching
+button. The input always stays visible on failure.
 
-Keep the original/typed input visible on failure. Offer Settings only for
-setup-related errors and Try again only when retrying can help. Avoid turning
-every provider failure into a red banner. Test missing packs, invalid consent,
-offline providers, malformed model output and a failed retry.
+What remains:
 
-This review reproduced one deterministic case: with offline source `auto` and
-target French, French input returns `{"source":"auto","error":"Detected
-French. Choose a different source or target language."}` without a detected
-source. The popup still renders Try again, which repeats the identical request
-and fails again. Carry the detected source in the error state, suppress Retry
-for same-language and missing-pack failures, and test both paths alongside a
-transient provider failure that should remain retryable.
+- The same-language error after automatic detection carries no `detected`
+  code, so the popup cannot show what was found in its language button or
+  offer a swap. Return the detected code with that error and show it.
+- Avoid turning every provider failure into a red banner in the window: only
+  the message is coloured today, which is intended; keep it that way when
+  #20, #23, #35, #43 and #49 are reconciled with #59.
+- Test the three paths (Settings, retry, none) in a real session with missing
+  packs, refused consent, a local server that is down, malformed model output
+  and a failed retry. They were driven in the headless Shell with prepared
+  states only.
 
 ### Small remains of #15, #29 and #37
 
@@ -553,7 +574,6 @@ come from iso-codes.
 - Add screenshots to `data/ch.lkmc.Bellelangue.metainfo.xml`. GNOME Software
   shows none now. `docs/selection.png` and `docs/capture.png` can be used from a
   tagged address.
-- Remember the size of the window.
 - Add a plain statement of when text leaves the device to the native About
   dialog from #40. Keep it read-only and native; do not turn it into a
   marketing page.
@@ -575,14 +595,6 @@ PR clusters but should be shovel-ready once those clusters settle.
   connections can therefore fail work that would eventually succeed. Use
   visible phases, a more generous overall deadline and retry/resume guidance;
   test a throttled fixture rather than only mocking success.
-- **Preflight offline disk space.** A first install needs the runtime, a model
-  archive, unpacked files and temporary overlap. Estimate the requirement for
-  the selected pack, compare `shutil.disk_usage`, and name the approximate
-  space before downloading. Test exact-boundary and almost-full filesystems.
-- **Manual same-language copy.** `offline.route()` says “Detected English” even
-  when the user explicitly chose English → English. Use a neutral direction such
-  as “Source and target are both English” while preserving the detected-language
-  wording for automatic detection. Test manual, automatic and pivot cases.
 - **Classify OCR failures without leaking data.** Tesseract exits currently
   collapse into one message. Precheck traineddata availability and input format,
   then distinguish missing language data, unsupported combinations and invalid
@@ -662,6 +674,56 @@ PR clusters but should be shovel-ready once those clusters settle.
   never written to disk and cleared on lock/logout. This is a privacy decision,
   not a hidden history feature.
 
+## Findings from the GLM-5.4 review
+
+Made on v0.1.2 with the real popup and window in a headless Shell 50.1, the
+real French → English pack and Tesseract on rendered captures. What they led
+to is in #58 to #68 above.
+
+### Columns that are staggered defeat Tesseract before word boxes exist
+
+#60 puts prose columns back into reading order from Tesseract's word boxes.
+That works while the lines of both columns share a baseline, the common
+layout. When the right column starts half a line lower, block mode mixes the
+lines itself and returns fragments such as `q } . P` and `Taulen Hund inahe
+dem`: #60 restores the order, not the words.
+
+Cut the columns in the image before recognition. Binarise the prepared
+greyscale page with Otsu's threshold and take `ink.getprojection()`: a run of
+empty columns at least 0.8 line heights wide that crosses a whole block of
+lines is a gutter, and rows that cross it, such as a heading, are blocks of
+their own. Recognise each piece on its own and join pieces with an empty line.
+Keep rows whole when a piece is narrower than about 18 characters: table
+cells, the names of a chat log, a column of bullets. This costs one Tesseract
+run per piece and only when a gutter exists. Measure on real two-column pages,
+forms and split views first.
+
+### Small wrong messages
+
+- A capture that recognised more than 4,000 characters says "Select up to
+  4,000 characters." Say that the area is too large and at most 4,000
+  characters can be translated.
+- "Couldn’t reach the provider. Check the server and API address." is also
+  shown when a local model did not answer within 60 s. Name the timeout and
+  suggest less text or a smaller model.
+- `offline.install()` sends the user agent `Bellelangue/0.1`; send
+  `bellelangue.__version__`.
+
+### The desktop window has no timeout
+
+The Shell closes the popup after 120 s. The window waits until Stop is
+pressed: a local server that accepts the connection and never answers keeps
+Translate showing Stop for good. Give the window the same limit and message,
+or a longer one for loopback servers, and test with a server that never
+answers.
+
+### Popup margins mix scaled and unscaled pixels
+
+`_draw()` keeps the sheet `10 * scale` from the top and bottom of the work
+area but a plain `10` from the left and right, so a 2× display shows 5 px at
+the sides and 10 px above and below. Multiply the horizontal margins too. The
+headless monitor cannot be scaled, so this needs a real HiDPI session.
+
 ## Performance
 
 ### Offline multi-line performance
@@ -702,6 +764,15 @@ cache for identical short strings is lower risk than a persistent worker, but
 must have no disk persistence and must not become a translation-history
 feature. Revisit detection after the offline multi-line batching measurement.
 
+Measured on 2026-01-02 through the real worker with the real French → English
+pack, warm, on an Apple silicon Mac: 50 ms worker start, 205 ms for a short
+selection with the source given, 300 ms with detection; of these the `--detect`
+subprocess takes 105 ms and the engine subprocess 145 ms, the model itself
+almost nothing. Running the short detection and the translation in one engine
+process would save about 100 ms of the 300 on the common offline path. #41
+removes the subprocess for everything longer than eight words; the saving is
+left for one to eight words.
+
 ### OCR language discovery
 
 Each capture runs `tesseract --list-langs` before recognition, and Settings runs
@@ -729,6 +800,18 @@ Benchmark polarity detection and selective OCR retries on synthetic light,
 dark and mixed captures. Compare accuracy and runtime before adding another
 pass; never run multiple full-image OCR passes unconditionally. Preserve the
 existing image limits and in-memory handling.
+
+Upscaling was measured on 2026-01-02 and a size-dependent enlargement was
+written and then dropped. The line height of the binarised page
+(`ink.getprojection()`, median run of marked rows) was right within two pixels
+for text of 11 to 34 px. Enlarging to about 28 px gave ×3 for 11 px text, ×2 up
+to 27 px and nothing from 28 px, under an 8 megapixel ceiling. On an unloaded
+container Tesseract 5.5.0 read the same text in the same 60 to 180 ms at every
+size; only a three-line list gained, one artefact fewer at ×3. A line without
+descenders measures a fifth shorter and gets one step more than it needs. The
+1 to 5 s first runs seen under load did not depend on the size. Leave the
+doubling until real captures show a gain; the only case that was never worse
+is no enlargement from 28 px, which costs two lines.
 
 ### Theme work needs high-contrast and real-Shell verification
 
@@ -786,6 +869,31 @@ virtual devices, and captures composited frames through
 320 px width, popup search and no-match states, Escape and Ctrl+C. Run it through
 the shared container lock with explicit CPU and memory limits, and keep all
 fixtures synthetic and local.
+
+What the GLM-5.4 harness met, so that the next one does not have to find it:
+
+- The drag of GNOME 50's area selector (`SelectArea`, an `St.PanAction`) does
+  not start from pointer events of a `Clutter.VirtualInputDevice`, so the
+  shortcut → drag part of a capture cannot be driven. Call the same
+  `Shell.Screenshot().screenshot_area(x, y, w, h, stream)` the extension calls
+  and pipe the PNG into `bellelangue --area`; from the Shell,
+  `GLib.file_set_contents(path, bytes.toArray())` writes it.
+- A GTK app launched during a run keeps the application ID, and later starts of
+  the real `desktop.main()` are forwarded to it. Drive the window by
+  constructing `desktop.Window` in the process.
+- Do not point the app at another `XDG_CONFIG_HOME`: the session's dconf
+  service keeps its database under the real one and the app then never sees a
+  `gsettings set`. Move `config.PATH` instead.
+- In PyGObject on Python 3.14, `widget.selected = 1` stores a plain attribute
+  and leaves the widget alone; call `set_selected()`.
+- GTK 4.22 has no `Gdk.Display.get_monitor()` and no
+  `Gdk.Monitor.get_workarea()`, and `Gdk.Monitor.get_geometry()` returns a
+  `Gdk.Rectangle`. `Gtk.accelerator_parse()` returns three values there and
+  two on older GTK.
+- The libadwaita of the Ubuntu 26.04 image ignores `color-scheme`; force a
+  style with `Adw.StyleManager.set_color_scheme()` for dark renders.
+- A screenshot can show the frame before the last change. Take two, a step
+  apart, before judging a change.
 
 ### Headless verification performed on 2027-01-02
 
@@ -891,6 +999,13 @@ fixtures synthetic and local.
 - PR #56 verified immediate and restored copy feedback after 2.3 seconds in
   both the real GTK window and the real Shell popup. Rapid copy/redraw
   permutations on a physical multi-monitor desktop remain untested.
+
+- The GLM-5.4 pull requests (#58, #59, #60, #61, #63, #65 to #68) ran their
+  unit tests on the Mac and in this image. Popup and window states were driven
+  and captured; the real worker ran with the real French → English pack for
+  #58, #61 and #68; Tesseract 5.5.0 read 19 rendered captures for #60. The drag
+  of the area selector, real HiDPI and multi-monitor sessions, Flatpak and
+  network providers remain unchecked.
 
 ## Smaller items from the MiniMax-M4 review
 
