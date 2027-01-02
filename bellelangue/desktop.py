@@ -3,12 +3,13 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from . import config, offline
 from .languages import LANGUAGES
@@ -25,14 +26,57 @@ def label(**props):
     return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **props)
 
 
+def last_size(area_width, area_height):
+    """The size the window had when it was last closed, kept inside the work area.
+
+    The size lives in its own small file beside the settings: it is no preference and
+    the worker has no use for it.
+    """
+    try:
+        saved = json.loads(Path(config.PATH).with_name("window.json").read_text(encoding="utf-8"))
+        width, height = int(saved["width"]), int(saved["height"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return max(320, min(width, area_width - 20)), max(340, min(height, area_height - 20))
+
+
+def monitor_size():
+    """Width and height of the primary monitor.
+
+    Depending on the GTK version, the monitor reports them in a rectangle or as two values.
+    """
+    monitor = Gdk.Display.get_default().get_monitors().get_item(0)
+    geometry = monitor.get_geometry2d() if hasattr(monitor, "get_geometry2d") else monitor.get_geometry()
+    return (geometry.width, geometry.height) if hasattr(geometry, "width") else geometry
+
+
+def remember_size(window):
+    """Keep the size of the window for its next start. A maximized window keeps the old one."""
+    if window.is_maximized() or window.is_fullscreen() or not window.get_width():
+        return
+    try:
+        Path(config.PATH).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        Path(config.PATH).with_name("window.json").write_text(
+            json.dumps({"width": window.get_width(), "height": window.get_height()}), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
+        try:
+            width, height = monitor_size()
+        except (GLib.Error, AttributeError):
+            width = height = sys.maxsize  # no monitor known: no limit
+        if size := last_size(width, height - 60):  # room for the panel
+            self.set_default_size(*size)
         self.pending = None
         self.speech = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
-        self.connect("close-request", self.stop)
+        self.connect("close-request", self.closing)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar()
         self.gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
@@ -271,6 +315,10 @@ class Window(Adw.ApplicationWindow):
             self.speech.communicate_utf8_async(text, None, completed)
         except GLib.Error:
             unavailable()
+
+    def closing(self, *_):  # not "close": Ctrl+W needs the method GTK has under that name
+        remember_size(self)
+        self.stop()
 
     def stop(self, *_):
         self.stop_speech()
