@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -46,34 +47,80 @@ def runtime_ready():
         return False
 
 
-def prepare_runtime():
-    options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
+def _stop_process(process):
     try:
-        # Re-running venv also repairs a partially installed interpreter.
-        subprocess.run(
-            [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
+        process.terminate()
+        process.wait(timeout=5)
+    except OSError:
+        return
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def prepare_runtime(progress=lambda *args: None, cancelled=lambda: False):
+    try:
+        commands = (
+            (
+                "Creating the offline engine…",
+                [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]],
+            ),
+            (
+                "Installing translation libraries…",
+                [
+                    PYTHON,
+                    "-I",
+                    "-m",
+                    "pip",
+                    "--isolated",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--only-binary=:all:",
+                    *ENGINE,
+                ],
+            ),
+            (
+                "Checking the offline engine…",
+                [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"],
+            ),
         )
-        subprocess.run(
-            [
-                PYTHON,
-                "-I",
-                "-m",
-                "pip",
-                "--isolated",
-                "install",
-                "--disable-pip-version-check",
-                "--only-binary=:all:",
-                *ENGINE,
-            ],
-            check=True,
-            **options,
-        )
-        subprocess.run(
-            [PYTHON, "-I", "-c", "import ctranslate2, sentencepiece, wordfreq"], check=True, **options
-        )
+        for message, command in commands:
+            if cancelled():
+                return False
+            progress(message)
+            # Re-running venv also repairs a partially installed interpreter.
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            deadline = time.monotonic() + 180
+            while process.poll() is None:
+                if cancelled():
+                    _stop_process(process)
+                    return False
+                if time.monotonic() >= deadline:
+                    _stop_process(process)
+                    raise ValueError(
+                        "Couldn’t install the offline engine. Check Python, pip and access to PyPI."
+                    )
+                time.sleep(0.05)
+            if process.returncode:
+                raise ValueError(
+                    "Couldn’t install the offline engine. Check Python, pip and access to PyPI."
+                )
+        if cancelled():
+            return False
         (ROOT / "runtime/requirements").write_text(
             "\n".join([sys.implementation.cache_tag, *ENGINE]), encoding="utf-8"
         )
+        return True
+    except ValueError:
+        raise
     except (OSError, subprocess.SubprocessError):
         raise ValueError(
             "Couldn’t install the offline engine. Check Python, pip and access to PyPI."
@@ -108,8 +155,8 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     packs = ROOT / "packs"
     packs.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not runtime_ready():
-        progress("Installing the offline engine…")
-        prepare_runtime()
+        if not prepare_runtime(lambda message: progress(message, True), cancelled) or cancelled():
+            return
     if cancelled() or installed(pair):
         return
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
