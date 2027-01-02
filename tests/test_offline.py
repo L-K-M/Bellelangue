@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bellelangue import inference, offline
+from bellelangue import errors, inference, offline
 
 
 class OfflineTests(unittest.TestCase):
@@ -139,6 +139,17 @@ class OfflineTests(unittest.TestCase):
                 self.assertFalse((runtime / "lib").exists())
                 self.assertTrue(offline.runtime_ready())
                 self.assertTrue((pack / "model.bin").exists())
+
+    def test_errors_say_which_button_helps(self):
+        with patch.object(offline, "installed", return_value=False):
+            for source, target in (("de", "fr"), ("fr", "en")):
+                with self.assertRaises(errors.SettingsError):
+                    offline.translate_offline("Hallo", source, target)
+        for source, target in (("en", "en"), ("ja", "fr")):
+            with self.assertRaises(errors.ChoiceError):
+                offline.route(source, target)
+        self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
+        self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
 
     def test_broken_engine_asks_for_an_update_not_a_download(self):
         with (

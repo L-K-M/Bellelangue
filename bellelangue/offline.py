@@ -12,6 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .errors import ChoiceError, SettingsError
 from .languages import LANGUAGES, OFFLINE
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bellelangue"
@@ -197,9 +198,9 @@ def detect(text):
 
 def route(source, target):
     if source == target:
-        raise ValueError(f"Detected {LANGUAGES[target]}. Choose a different source or target language.")
+        raise ChoiceError(f"Detected {LANGUAGES[target]}. Choose a different source or target language.")
     if source not in OFFLINE or target not in OFFLINE:
-        raise ValueError("Choose a language supported by your offline packs or change providers.")
+        raise ChoiceError("Choose a language supported by your offline packs or change providers.")
     if "en" in (source, target):
         return [f"{source}_{target}"]
     return [f"{source}_en", f"en_{target}"]
@@ -209,13 +210,13 @@ def translate_offline(text, source, target):
     if source == "auto":
         source = detect(text)
         if source not in OFFLINE:
-            raise ValueError("Couldn’t identify a supported language. Choose the source language.")
+            raise ChoiceError("Couldn’t identify a supported language. Choose the source language.")
     pairs = route(source, target)
     missing = [label(p) for p in pairs if not installed(p)]
     if missing:
-        raise ValueError("Download " + " and ".join(missing) + " in Bellelangue settings.")
+        raise SettingsError("Download " + " and ".join(missing) + " in Bellelangue settings.")
     if not PYTHON.exists():
-        raise ValueError(
+        raise SettingsError(
             "The offline engine needs a repair. Open Bellelangue settings and choose Repair."
         )
     try:

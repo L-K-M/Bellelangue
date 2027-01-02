@@ -3,6 +3,8 @@
 import re
 import subprocess
 
+from .errors import SettingsError
+
 
 def _run(args, image=None, timeout=15):
     try:
@@ -48,12 +50,13 @@ def recognize(png, language):
         list(dict.fromkeys(s.strip() for s in language.split("+"))) if isinstance(language, str) else []
     )
     if not codes or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", code) for code in codes):
-        raise ValueError("Choose at least one valid text recognition language.")
+        raise SettingsError("Choose at least one valid text recognition language.")
     installed = languages()
     for code in codes:
         if code not in installed:
-            raise ValueError(
-                f"Tesseract language '{code}' is missing. Installed languages include {installed[0]}."
+            raise SettingsError(
+                f"Tesseract language '{code}' is not installed. Deselect it in Bellelangue settings "
+                f"or install it. Installed languages include {installed[0]}."
             )
     # Page segmentation mode 6 handles a single line or a uniform block of text.
     output = _run(["stdin", "stdout", "-l", "+".join(codes), "--psm", "6"], bytes(png), timeout=30)
