@@ -3,6 +3,7 @@
 import hashlib
 import http.client
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,27 @@ PAIRS = {
 
 
 def installed(pair):
-    return PYTHON.exists() and (ROOT / "packs" / pair / "model/model.bin").exists()
+    """The pack's files are present, whatever state the engine is in."""
+    return (ROOT / "packs" / pair / "model/model.bin").exists()
+
+
+def stale_runtime():
+    """True when the engine folder exists but cannot be reused.
+
+    After a system upgrade the interpreter the engine was built from may be gone, or the
+    folder may hold another Python version. `venv` leaves such a folder as it is.
+    """
+    runtime = PYTHON.parents[1]
+    if not runtime.exists():
+        return False
+    if not PYTHON.exists():
+        return True
+    try:
+        config = (runtime / "pyvenv.cfg").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return True
+    version = re.search(r"^version\s*=\s*(\d+)\.(\d+)", config, re.MULTILINE)
+    return version is None or (int(version[1]), int(version[2])) != sys.version_info[:2]
 
 
 def label(pair):
@@ -49,7 +70,11 @@ def runtime_ready():
 def prepare_runtime():
     options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
     try:
-        # Re-running venv also repairs a partially installed interpreter.
+        if stale_runtime():
+            # venv never replaces a dangling interpreter link, so start with an empty folder.
+            # Packs live beside the engine and are kept.
+            shutil.rmtree(PYTHON.parents[1])
+        # Re-running venv also completes a partially installed engine of the same Python.
         subprocess.run(
             [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
         )
@@ -189,6 +214,10 @@ def translate_offline(text, source, target):
     missing = [label(p) for p in pairs if not installed(p)]
     if missing:
         raise ValueError("Download " + " and ".join(missing) + " in Bellelangue settings.")
+    if not PYTHON.exists():
+        raise ValueError(
+            "The offline engine needs a repair. Open Bellelangue settings and choose Repair."
+        )
     try:
         value = subprocess.run(
             [

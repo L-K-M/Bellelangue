@@ -143,9 +143,9 @@ class Preferences(Adw.Dialog):
         self.engine_row = Adw.ActionRow(
             title="Update offline engine", subtitle="Improve detection for short selections."
         )
-        update = Gtk.Button(label="Update", valign=Gtk.Align.CENTER)
-        update.connect("clicked", lambda _: self.download(None))
-        self.engine_row.add_suffix(update)
+        self.engine_update = Gtk.Button(label="Update", valign=Gtk.Align.CENTER)
+        self.engine_update.connect("clicked", lambda _: self.download(None))
+        self.engine_row.add_suffix(self.engine_update)
         self.packs.add_row(self.engine_row)
         for pair, (_, size, _) in offline.PAIRS.items():
             row = Adw.ActionRow(title=offline.label(pair), subtitle=f"{size} MB")
@@ -206,6 +206,15 @@ class Preferences(Adw.Dialog):
             count += installed
             button.set_label("Installed" if installed else "Download")
             button.set_sensitive(not installed)
+        # A missing interpreter (a new system Python) is not a missing pack.
+        broken = not offline.PYTHON.exists()
+        self.engine_row.set_title("Repair offline engine" if broken else "Update offline engine")
+        self.engine_row.set_subtitle(
+            "The Python it was built with is gone. Your language packs stay."
+            if broken
+            else "Improve detection for short selections."
+        )
+        self.engine_update.set_label("Repair" if broken else "Update")
         self.engine_row.set_visible(count > 0 and not offline.runtime_ready())
         self.packs.set_subtitle(
             f"{count} installed" if count else "Download a pair to translate offline"
