@@ -344,6 +344,9 @@ export default class Bellelangue extends Extension {
             top.add_child(into);
             top.add_child(new St.Widget({x_expand: true}));
             top.add_child(settings);
+            if (state.via)
+                // The packs have no direct route, so the text went through this language.
+                content.add_child(paragraph('via ' + state.via, 'bl-via'));
             const original = new St.BoxLayout({style_class: 'bl-row'});
             const long = [...state.text].length > 100 || state.text.split('\n').length > 3;
             let text = state.text;

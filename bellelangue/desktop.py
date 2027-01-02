@@ -352,7 +352,10 @@ class Window(Adw.ApplicationWindow):
         # Never keep the detected language of an earlier translation.
         provider = config.PROVIDERS[self.prefs.provider][0]
         detected = source and self.source.get_selected() == 0
-        self.engine.set_label(f"{LANGUAGES[source]} · {provider}" if detected else provider)
+        # French → German runs through English with the offline packs: say so, the middle step
+        # can change meaning.
+        via = f" via {state['via']}" if state.get("via") else ""
+        self.engine.set_label(f"{LANGUAGES[source]}{via} · {provider}" if detected or via else provider)
         self.input.grab_focus()
 
 

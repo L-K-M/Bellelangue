@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bellelangue import errors, inference, offline
+from bellelangue import config, errors, inference, model, offline
 
 
 class OfflineTests(unittest.TestCase):
@@ -150,6 +150,29 @@ class OfflineTests(unittest.TestCase):
                 offline.route(source, target)
         self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
         self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
+
+    @patch("bellelangue.offline.installed", return_value=True)
+    @patch("bellelangue.offline.PYTHON", Path(__file__))
+    @patch("bellelangue.offline.subprocess.run")
+    def test_the_route_names_the_language_a_pivot_went_through(self, run, _):
+        run.return_value.stdout = "Zug\n"
+        for source, target, route in (("fr", "en", ["fr_en"]), ("de", "fr", ["de_en", "en_fr"])):
+            with self.subTest(source=source, target=target):
+                value, detected, pairs = offline.translate_offline("train", source, target)
+                self.assertEqual((value, detected, pairs), ("Zug\n", source, route))
+
+    @patch("bellelangue.offline.installed", return_value=True)
+    @patch("bellelangue.offline.PYTHON", Path(__file__))
+    @patch("bellelangue.offline.detect", return_value="fr")
+    def test_a_pivot_is_shown_as_such(self, detect, _):
+        run = patch("bellelangue.offline.subprocess.run", return_value=Mock(stdout="train\n"))
+        for source, target, via in (("fr", "en", None), ("de", "fr", "English"), ("fr", "de", "English"), ("auto", "de", "English")):
+            with self.subTest(source=source, target=target), run as engine:
+                result = model.translate(config.Settings(source=source, target=target), "Zug")
+                self.assertEqual(result.get("via"), via)
+                self.assertEqual(result["translation"], "train")
+                # Both packs are read by one engine process.
+                self.assertEqual(len(engine.call_args.args[0]) - 3, 2 if via else 1)
 
     @patch("bellelangue.offline.installed", return_value=True)
     @patch("bellelangue.offline.subprocess.run")

@@ -237,4 +237,4 @@ def translate_offline(text, source, target):
         raise ValueError(
             "Offline translation failed. Check the installed packs or try less text."
         ) from None
-    return value, source
+    return value, source, pairs

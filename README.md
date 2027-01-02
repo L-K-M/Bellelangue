@@ -88,7 +88,7 @@ Draw a tight rectangle around a line or paragraph. Low contrast, small text and 
 
 ## Translation engines
 
-- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning. Bellelangue detects one source language per selection. For mixed-language passages, translate one language at a time. If a short word has several possible languages, choose the source manually.
+- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning, so the popup and the window say “via English” beside such a translation. Bellelangue detects one source language per selection. For mixed-language passages, translate one language at a time. If a short word has several possible languages, choose the source manually.
 - **DeepL** uses the API Free or API Pro endpoint and the corresponding key. **LibreTranslate** accepts a complete translation URL and an optional key.
 - **Ollama** and **llama.cpp** connect to a local server. Choose a locally hosted model with good language and JSON support.
 - **OpenAI**, **Anthropic**, **Venice**, **OpenRouter** and **OpenAI compatible** accept a model ID. For a custom provider, enter the full Chat Completions URL. **Models** requests the catalog using the entered or stored key. You can also type an ID. Chat models are asked for a dictionary gloss for individual words and an explanation for idioms. Output quality and language support depend on the provider.

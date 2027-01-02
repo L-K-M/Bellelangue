@@ -222,10 +222,13 @@ def translate(settings, text, key=""):
         raise ChoiceError(
             f"Source and target are both {LANGUAGES[settings.target]}. Choose another target language."
         )
+    via = ""
     if settings.provider == "offline":
         from .offline import translate_offline
 
-        value, source = translate_offline(text, settings.source, settings.target)
+        value, source, route = translate_offline(text, settings.source, settings.target)
+        # French → German runs through English: say so, because the middle step can change meaning.
+        via = route[0].partition("_")[2] if len(route) == 2 else ""
         note = ""
     else:
         if settings.remote and PRIVATE.search(text):
@@ -245,8 +248,11 @@ def translate(settings, text, key=""):
     ):
         raise ValueError(INVALID)
     source = settings.source if settings.source != "auto" else source.lower().split("-")[0]
-    return {
+    result = {
         "translation": value.strip(),
         "detected": source if source in LANGUAGES else "",
         "note": note.strip(),
     }
+    if via:
+        result["via"] = LANGUAGES[via]
+    return result
