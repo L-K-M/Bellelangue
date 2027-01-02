@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .errors import SettingsError
 from .languages import LANGUAGES, OFFLINE, SOURCES
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bellelangue/settings.json"
@@ -69,41 +70,41 @@ class Settings:
 
     def validate(self):
         if any(type(getattr(self, k)) is not type(v) for k, v in vars(Settings()).items()):
-            raise ValueError("Check the settings and try saving again.")
+            raise SettingsError("Check the settings and try saving again.")
         if self.target not in LANGUAGES or self.source not in SOURCES:
-            raise ValueError("Choose a source and target language.")
+            raise SettingsError("Choose a source and target language.")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\+[a-zA-Z0-9][a-zA-Z0-9_-]*)*", self.ocr):
-            raise ValueError("Choose at least one text recognition language.")
+            raise SettingsError("Choose at least one text recognition language.")
         if self.provider == "offline":
             if self.target not in OFFLINE or self.source not in {"auto", *OFFLINE}:
-                raise ValueError(
+                raise SettingsError(
                     "Choose English, French, German, Italian or Spanish for offline translation."
                 )
             if self.url or self.model or self.use_key:
-                raise ValueError("Offline translation needs only a language pack.")
+                raise SettingsError("Offline translation needs only a language pack.")
             return self
         self.validate_endpoint()
         if self.protocol in CHAT and not valid_model_id(self.model):
-            raise ValueError("Enter the model ID from your provider.")
+            raise SettingsError("Enter the model ID from your provider.")
         if self.provider == "ollama" and ollama_cloud(self.model):
-            raise ValueError("Choose a locally installed Ollama model.")
+            raise SettingsError("Choose a locally installed Ollama model.")
         if self.remote and self.consent != self.destination:
-            raise ValueError("Allow sending text to this provider before continuing.")
+            raise SettingsError("Allow sending text to this provider before continuing.")
         if self.provider not in CONFIGURABLE and not self.use_key:
-            raise ValueError("Enter the API key for this provider.")
+            raise SettingsError("Enter the API key for this provider.")
         return self
 
     def validate_endpoint(self):
         """Model discovery can validate a destination before a model is selected."""
         if self.provider not in PROVIDERS or self.provider == "offline":
-            raise ValueError("Choose a provider first.")
+            raise SettingsError("Choose a provider first.")
         if self.provider not in CONFIGURABLE and self.url != PROVIDERS[self.provider][1]:
-            raise ValueError("Use the selected provider’s API address.")
+            raise SettingsError("Use the selected provider’s API address.")
         try:
             parsed = urlsplit(self.url)
             port = parsed.port
         except ValueError:
-            raise ValueError("Check the API address and port.") from None
+            raise SettingsError("Check the API address and port.") from None
         if (
             not parsed.hostname
             or parsed.scheme not in {"http", "https"}
@@ -115,11 +116,11 @@ class Settings:
             or not re.fullmatch(r"[!-~]+", self.url)
             or "\\" in self.url
         ):
-            raise ValueError("Enter the complete API address without credentials or query parameters.")
+            raise SettingsError("Enter the complete API address without credentials or query parameters.")
         if self.provider in LOCAL and parsed.hostname not in {"127.0.0.1", "::1"}:
-            raise ValueError("For a local server, use 127.0.0.1 or [::1].")
+            raise SettingsError("For a local server, use 127.0.0.1 or [::1].")
         if self.remote and parsed.scheme != "https":
-            raise ValueError("Use HTTPS for external providers.")
+            raise SettingsError("Use HTTPS for external providers.")
         return parsed
 
 
@@ -129,7 +130,7 @@ def load():
     except FileNotFoundError:
         return Settings()
     except (ValueError, TypeError, OSError, RecursionError):
-        raise ValueError(
+        raise SettingsError(
             "Couldn’t read Bellelangue settings. Open Settings and save them again."
         ) from None
 

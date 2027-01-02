@@ -1,12 +1,14 @@
 import hashlib
 import io
+import shutil
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bellelangue import inference, offline
+from bellelangue import errors, inference, offline
 
 
 class OfflineTests(unittest.TestCase):
@@ -69,13 +71,106 @@ class OfflineTests(unittest.TestCase):
             patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
             patch("bellelangue.offline.subprocess.run"),
         ):
-            offline.PYTHON.parent.mkdir(parents=True)
-            offline.PYTHON.touch()
+            self.make_engine()
             self.assertFalse(offline.runtime_ready())
             offline.prepare_runtime()
             self.assertTrue(offline.runtime_ready())
             with patch.object(offline, "ENGINE", ("different",)):
                 self.assertFalse(offline.runtime_ready())
+
+    def make_engine(self, *_):
+        """Stand in for a venv command: create the interpreter and its configuration."""
+        offline.PYTHON.parent.mkdir(parents=True, exist_ok=True)
+        offline.PYTHON.touch()
+        major, minor = sys.version_info[:2]
+        (offline.PYTHON.parents[1] / "pyvenv.cfg").write_text(
+            f"home = /usr/bin\nversion = {major}.{minor}.0\n", encoding="utf-8"
+        )
+
+    def test_engine_of_the_same_python_is_kept_and_completed(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(offline, "ROOT", Path(folder)),
+            patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+            patch("bellelangue.offline.subprocess.run") as run,
+        ):
+            self.make_engine()
+            (offline.PYTHON.parents[1] / "lib").mkdir()
+            offline.prepare_runtime()
+            self.assertTrue((offline.PYTHON.parents[1] / "lib").exists())
+            self.assertEqual(
+                run.call_args_list[0].args[0],
+                [sys.executable, "-I", "-m", "venv", offline.PYTHON.parents[1]],
+            )
+
+    def test_engine_is_rebuilt_after_a_python_upgrade(self):
+        for kept in (False, True):
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(offline, "ROOT", Path(folder)),
+                patch.object(offline, "PYTHON", Path(folder) / "runtime/bin/python"),
+                patch("bellelangue.offline.subprocess.run") as run,
+                patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree,
+                self.subTest(old_interpreter_kept=kept),
+            ):
+                # The fake venv creates the engine the way a real one would.
+                run.side_effect = lambda *_, **__: self.make_engine()
+                runtime = offline.PYTHON.parents[1]
+                (runtime / "bin").mkdir(parents=True)
+                (runtime / "lib").mkdir()
+                if kept:
+                    # Debian keeps the old interpreter: the folder only holds another version.
+                    offline.PYTHON.touch()
+                else:
+                    # Fedora removes it and leaves the interpreter link dangling.
+                    offline.PYTHON.symlink_to(Path(folder) / "removed/bin/python9.9")
+                (runtime / "pyvenv.cfg").write_text("version = 9.9.0", encoding="utf-8")
+                pack = Path(folder) / "packs/fr_en/model"
+                pack.mkdir(parents=True)
+                (pack / "model.bin").touch()
+                self.assertTrue(offline.installed("fr_en"))
+                self.assertFalse(offline.runtime_ready())
+                offline.prepare_runtime()
+                self.assertEqual(rmtree.call_args.args[0], runtime)
+                self.assertEqual(
+                    run.call_args_list[0].args[0],
+                    [sys.executable, "-I", "-m", "venv", runtime],
+                )
+                self.assertFalse((runtime / "lib").exists())
+                self.assertTrue(offline.runtime_ready())
+                self.assertTrue((pack / "model.bin").exists())
+
+    def test_errors_say_which_button_helps(self):
+        with patch.object(offline, "installed", return_value=False):
+            for source, target in (("de", "fr"), ("fr", "en")):
+                with self.assertRaises(errors.SettingsError):
+                    offline.translate_offline("Hallo", source, target)
+        for source, target in (("en", "en"), ("ja", "fr")):
+            with self.assertRaises(errors.ChoiceError):
+                offline.route(source, target)
+        self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
+        self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
+
+    @patch("bellelangue.offline.installed", return_value=True)
+    @patch("bellelangue.offline.subprocess.run")
+    def test_detected_same_language_keeps_its_wording(self, run, _):
+        # After detection the message says what was found; a chosen pair says "both".
+        with (
+            patch.object(offline, "detect", return_value="fr"),
+            self.assertRaisesRegex(errors.ChoiceError, "Detected French"),
+        ):
+            offline.translate_offline("Bonjour", "auto", "fr")
+        run.assert_not_called()
+
+    def test_broken_engine_asks_for_an_update_not_a_download(self):
+        with (
+            patch.object(offline, "installed", return_value=True),
+            patch.object(offline, "PYTHON", Path("/nonexistent/bellelangue/runtime/bin/python")),
+            patch("bellelangue.offline.subprocess.run") as run,
+        ):
+            with self.assertRaisesRegex(ValueError, "needs a repair"):
+                offline.translate_offline("Hallo", "de", "en")
+        run.assert_not_called()
 
     def test_routes(self):
         self.assertEqual(offline.route("de", "fr"), ["de_en", "en_fr"])

@@ -95,7 +95,7 @@ Draw a tight rectangle around a line or paragraph. Low contrast, small text and 
 
 The first offline download creates a private Python environment with CTranslate2, SentencePiece and wordfreq from PyPI. This needs access to PyPI, its file host and compatible binary wheels. For short selections Bellelangue compares local word frequencies across the five supported languages. If you installed packs with an earlier version, choose **Settings → Language packs → Update** when offered to add the word lists. This keeps your existing packs.
 
-Packs come from argos-net.com. You can cancel a transfer before installation. Bellelangue checks each pack against its bundled SHA-256 digest before installing it. Downloads are independent of saving your default languages. The models and their original licenses belong to their respective publishers. They are not bundled. After installation, offline translation needs no network connection.
+Packs come from argos-net.com. You can cancel a transfer before installation. Bellelangue checks each pack against its bundled SHA-256 digest before installing it. Downloads are independent of saving your default languages. The models and their original licenses belong to their respective publishers. They are not bundled. After installation, offline translation needs no network connection. If a system upgrade replaces Python, Bellelangue asks you to repair the offline engine under **Language packs**. This keeps your packs.
 
 ### Privacy and limits
 
