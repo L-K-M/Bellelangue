@@ -30,6 +30,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.focused = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
@@ -54,7 +55,14 @@ class Window(Adw.ApplicationWindow):
         menus = Gtk.Box(spacing=10)
         self.source, self.target = dropdown("Translate from"), dropdown("Translate into")
         menus.append(self.source)
-        menus.append(Gtk.Image(icon_name="go-next-symbolic"))
+        self.swap = Gtk.Button(
+            icon_name="object-flip-horizontal-symbolic",
+            tooltip_text="Swap languages (Ctrl+Shift+S)",
+            css_classes=["flat"],
+        )
+        self.swap.update_property([Gtk.AccessibleProperty.LABEL], ["Swap languages"])
+        self.swap.connect("clicked", self.swap_languages)
+        menus.append(self.swap)
         menus.append(self.target)
         box.append(menus)
         self.input = Gtk.TextView(
@@ -144,7 +152,7 @@ class Window(Adw.ApplicationWindow):
         self.shortcuts.set_header_suffix(self.enable)
         self.check_shell()
         for menu in (self.source, self.target):
-            menu.connect("notify::selected", self.changed)
+            menu.connect("notify::selected", self.language_changed)
         self.buffer.connect("changed", self.changed)
         try:
             self.configure(config.load())
@@ -174,12 +182,12 @@ class Window(Adw.ApplicationWindow):
 
     def update_setup(self):
         self.setup.set_revealed(
-            self.prefs.provider == "offline"
-            and not any(offline.installed(pair) for pair in offline.PAIRS)
+            self.prefs.provider == "offline" and not any(offline.installed(pair) for pair in offline.PAIRS)
         )
 
     def configure(self, prefs):
         self.prefs = prefs
+        self.batch = True
         self.targets = offline.OFFLINE if prefs.provider == "offline" else LANGUAGES
         self.sources = {"auto": "Detect language", **self.targets}
         for menu, mapping, value in (
@@ -192,7 +200,38 @@ class Window(Adw.ApplicationWindow):
         self.engine.set_label(config.PROVIDERS[prefs.provider][0])
         self.setup.set_title("Download an offline pack or choose a provider.")
         self.update_setup()
+        self.batch = False
         self.changed()
+
+    def language_changed(self, *_):
+        """Show a finished translation in the new language without another click."""
+        if self.batch:
+            return
+        translated = bool(self.output.get_label())
+        self.changed()
+        if translated:
+            self.translate()
+
+    def swap_languages(self, *_):
+        source = self.detected or selected(self.source, self.sources)
+        if self.pending or source not in self.targets:
+            return
+        target = selected(self.target, self.targets)
+        text = self.output.get_label()
+        # Change everything first, then translate once.
+        self.batch = True
+        self.source.set_selected(list(self.sources).index(target))
+        self.target.set_selected(list(self.targets).index(source))
+        self.batch = False
+        if text:
+            # Unlike set_text, this can be undone with Ctrl+Z.
+            self.buffer.begin_user_action()
+            self.buffer.delete(*self.buffer.get_bounds())
+            self.buffer.insert(self.buffer.get_start_iter(), text)
+            self.buffer.end_user_action()
+        self.changed()
+        if text:
+            self.translate()
 
     def changed(self, *_):
         self.stop_speech()
@@ -204,9 +243,8 @@ class Window(Adw.ApplicationWindow):
         self.go.set_sensitive(not empty)
         self.copy_original.set_sensitive(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
-        self.read_original.set_visible(
-            self.voice_available and not empty and self.source.get_selected() != 0
-        )
+        self.read_original.set_visible(self.voice_available and not empty and self.source.get_selected() != 0)
+        self.swap.set_sensitive(self.source.get_selected() != 0)
         self.output.set_label("")
         self.note.set_label("")
 
@@ -280,6 +318,7 @@ class Window(Adw.ApplicationWindow):
         self.go.set_label("Translate")
         for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(True)
+        self.swap.set_sensitive(bool(self.detected) or self.source.get_selected() != 0)
 
     def translate(self, *_):
         if self.pending:
@@ -288,6 +327,7 @@ class Window(Adw.ApplicationWindow):
         if not self.go.get_sensitive():
             return
         self.stop_speech()
+        self.focused = self.get_focus()
         request = {
             "text": self.buffer.get_text(*self.buffer.get_bounds(), False),
             "target": selected(self.target, self.targets),
@@ -295,7 +335,14 @@ class Window(Adw.ApplicationWindow):
         }
         self.result.set_visible(False)
         self.go.set_label("Stop")
-        for widget in (self.source, self.target, self.input, self.gear, self.read_original):
+        for widget in (
+            self.source,
+            self.swap,
+            self.target,
+            self.input,
+            self.gear,
+            self.read_original,
+        ):
             widget.set_sensitive(False)
         try:
             self.pending = Gio.Subprocess.new(
@@ -331,9 +378,19 @@ class Window(Adw.ApplicationWindow):
         self.read_original.set_visible(
             self.voice_available and (bool(source) or self.source.get_selected() != 0)
         )
+        self.swap.set_sensitive(bool(source) or self.source.get_selected() != 0)
         if source and self.source.get_selected() == 0:
             self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
-        self.input.grab_focus()
+        # A language menu keeps the focus, to try the next language from the keyboard.
+        menu = self.focused and next(
+            (
+                m
+                for m in (self.source, self.target, self.swap)
+                if self.focused.is_ancestor(m) or self.focused is m
+            ),
+            None,
+        )
+        (menu or self.input).grab_focus()
 
 
 def main():
@@ -349,6 +406,7 @@ def main():
     app.connect("command-line", activate)
     for name, accelerator in (
         ("translate", "<Control>Return"),
+        ("swap_languages", "<Control><Shift>s"),
         ("settings", "<Control>comma"),
         ("close", "<Control>w"),
     ):
