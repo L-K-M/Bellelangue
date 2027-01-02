@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
-from . import config, offline
+from . import config, offline, result
 from .languages import LANGUAGES
 from .preferences import Preferences, background, extension_status, group, selected
 
@@ -29,6 +29,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
+        self.copy_reset = 0
         self.speech = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
@@ -212,11 +213,26 @@ class Window(Adw.ApplicationWindow):
 
     def copy_text(self, *_):
         self.get_clipboard().set(self.output.get_label())
-        self.copy.set_label("Copied")
+        self.confirm_copy(self.copy)
 
     def copy_input(self, *_):
         self.get_clipboard().set(self.buffer.get_text(*self.buffer.get_bounds(), False))
-        self.copy_original.set_icon_name("object-select-symbolic")
+        self.confirm_copy(self.copy_original)
+
+    def confirm_copy(self, widget):
+        if self.copy_reset:
+            GLib.Source.remove(self.copy_reset)
+        if widget is self.copy:
+            widget.set_label("Copied")
+        else:
+            widget.set_icon_name("object-select-symbolic")
+        self.copy_reset = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, self.reset_copy)
+
+    def reset_copy(self):
+        self.copy_reset = 0
+        self.copy.set_label("Copy translation")
+        self.copy_original.set_icon_name("edit-copy-symbolic")
+        return GLib.SOURCE_REMOVE
 
     def stop_speech(self):
         if self.speech:
@@ -274,6 +290,9 @@ class Window(Adw.ApplicationWindow):
 
     def stop(self, *_):
         self.stop_speech()
+        if self.copy_reset:
+            GLib.Source.remove(self.copy_reset)
+            self.reset_copy()
         if self.pending:
             self.pending.force_exit()
             self.pending = None
@@ -294,6 +313,8 @@ class Window(Adw.ApplicationWindow):
             "source": selected(self.source, self.sources),
         }
         self.result.set_visible(False)
+        self.detected = ""
+        self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
         self.go.set_label("Stop")
         for widget in (self.source, self.target, self.input, self.gear, self.read_original):
             widget.set_sensitive(False)
@@ -327,12 +348,12 @@ class Window(Adw.ApplicationWindow):
         self.output.set_label(state.get("translation", ""))
         self.note.set_label(state.get("error") or state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
-        source = self.detected = state.get("detected", "")
+        source, engine = result.status(self.prefs.provider, self.source.get_selected() == 0, state)
+        self.detected = source
+        self.engine.set_label(engine)
         self.read_original.set_visible(
             self.voice_available and (bool(source) or self.source.get_selected() != 0)
         )
-        if source and self.source.get_selected() == 0:
-            self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
         self.input.grab_focus()
 
 
