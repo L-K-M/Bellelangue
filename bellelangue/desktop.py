@@ -88,6 +88,9 @@ class Window(Adw.ApplicationWindow):
         controls = Gtk.Box(spacing=8)
         self.engine = label(hexpand=True)
         controls.append(self.engine)
+        self.count = label(css_classes=["caption", "dim-label"], valign=Gtk.Align.CENTER)
+        self.count.set_wrap(False)
+        controls.append(self.count)
         self.copy_original = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy original")
         self.copy_original.connect("clicked", self.copy_input)
         controls.append(self.copy_original)
@@ -199,9 +202,19 @@ class Window(Adw.ApplicationWindow):
         self.detected = ""
         self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
         self.result.set_visible(False)
-        empty = self.buffer.get_char_count() == 0
+        length = self.buffer.get_char_count()
+        empty = length == 0
+        over = length > 4000
+        self.count.set_label(f"{length:,} / 4,000")
+        self.count.set_visible(length > 0)
+        self.count.remove_css_class("warning")
+        self.count.remove_css_class("error")
+        if over:
+            self.count.add_css_class("error")
+        elif length >= 3600:
+            self.count.add_css_class("warning")
         self.hint.set_visible(empty)
-        self.go.set_sensitive(not empty)
+        self.go.set_sensitive(not empty and not over)
         self.copy_original.set_sensitive(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
         self.read_original.set_visible(
