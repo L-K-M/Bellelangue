@@ -29,7 +29,8 @@ class DesktopTests(unittest.TestCase):
         self.assertIs(parent, self.window.output_scroll)
         self.assertEqual(self.window.output_scroll.get_max_content_height(), 240)
         self.assertEqual(
-            self.window.output_scroll.get_hscrollbar_policy(), desktop.Gtk.PolicyType.NEVER
+            self.window.output_scroll.get_policy(),
+            (desktop.Gtk.PolicyType.NEVER, desktop.Gtk.PolicyType.AUTOMATIC),
         )
         self.window.display({"translation": "Hello. " * 1000})
         self.assertLessEqual(self.window.output_scroll.get_preferred_height()[1], 240)
