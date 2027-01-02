@@ -88,14 +88,14 @@ Draw a tight rectangle around a line or paragraph. Low contrast, small text and 
 
 ## Translation engines
 
-- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning. Bellelangue detects one source language per selection. For mixed-language passages, translate one language at a time. If a short word has several possible languages, choose the source manually.
+- **Offline language packs** use Argos models for French, German, Italian and Spanish to or from English. For German → French, install German → English and English → French. This intermediate step can lose meaning, so the popup and the window say “via English” beside such a translation. Bellelangue detects one source language per selection. For mixed-language passages, translate one language at a time. If a short word has several possible languages, choose the source manually.
 - **DeepL** uses the API Free or API Pro endpoint and the corresponding key. **LibreTranslate** accepts a complete translation URL and an optional key.
 - **Ollama** and **llama.cpp** connect to a local server. Choose a locally hosted model with good language and JSON support.
 - **OpenAI**, **Anthropic**, **Venice**, **OpenRouter** and **OpenAI compatible** accept a model ID. For a custom provider, enter the full Chat Completions URL. **Models** requests the catalog using the entered or stored key. You can also type an ID. Chat models are asked for a dictionary gloss for individual words and an explanation for idioms. Output quality and language support depend on the provider.
 
 The first offline download creates a private Python environment with CTranslate2, SentencePiece and wordfreq from PyPI. This needs access to PyPI, its file host and compatible binary wheels. For short selections Bellelangue compares local word frequencies across the five supported languages. If you installed packs with an earlier version, choose **Settings → Language packs → Update** when offered to add the word lists. This keeps your existing packs.
 
-Packs come from argos-net.com. You can cancel a transfer before installation. Bellelangue checks each pack against its bundled SHA-256 digest before installing it. Downloads are independent of saving your default languages. The models and their original licenses belong to their respective publishers. They are not bundled. After installation, offline translation needs no network connection.
+Packs come from argos-net.com. You can cancel a transfer before installation. Bellelangue checks each pack against its bundled SHA-256 digest before installing it. Downloads are independent of saving your default languages. The models and their original licenses belong to their respective publishers. They are not bundled. After installation, offline translation needs no network connection. If a system upgrade replaces Python, Bellelangue asks you to repair the offline engine under **Language packs**. This keeps your packs.
 
 ### Privacy and limits
 

@@ -10,6 +10,7 @@
 .bl-content { spacing: 9px; padding: 0 5px; }
 .bl-heading { font-weight: bold; padding: 6px; }
 .bl-original { color: #d5d2d4; }
+.bl-via { color: #b9b5b9; font-size: 0.9em; }
 .bl-note { color: #f2d6a3; }
 .bl-translation {
   border-top: 1px solid rgba(255,255,255,0.16);

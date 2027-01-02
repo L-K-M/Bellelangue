@@ -7,7 +7,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from bellelangue import config, model, worker
+from bellelangue import config, errors, model, worker
+from bellelangue.errors import SettingsError
 from bellelangue.keys import keyring
 
 
@@ -153,6 +154,43 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 model.translate(settings, "Hallo")
 
+    @patch("http.client.HTTPSConnection")
+    def test_rejected_key_opens_settings_other_failures_retry(self, client):
+        settings = prefs("deepl", use_key=True)
+        for status, problem in ((401, SettingsError), (403, SettingsError), (429, ValueError), (500, ValueError)):
+            with self.subTest(status=status):
+                response = client.return_value.getresponse.return_value
+                response.status = status
+                response.read.return_value = b"{}"
+                with self.assertRaises(problem) as caught:
+                    model.translate(settings, "Zug", "dummy")
+                self.assertEqual(errors.action_of(caught.exception), "settings" if status in (401, 403) else "retry")
+
+    @patch("bellelangue.model.send")
+    def test_same_language_is_refused_before_any_request(self, send):
+        settings = prefs("deepl", use_key=True)
+        for source in ("fr", "en"):
+            for provider in ("deepl", "libre", "llama"):
+                with self.subTest(source=source, provider=provider):
+                    options = {"model": "test"} if provider == "llama" else {}
+                    current = prefs(provider, use_key=True, source=source, target=source, **options)
+                    with self.assertRaises(errors.ChoiceError) as caught:
+                        model.translate(current, "Zug", "dummy")
+                    self.assertIn(f"Source and target are both {config.LANGUAGES[source]}", str(caught.exception))
+                    self.assertIsNone(errors.action_of(caught.exception))
+        send.assert_not_called()
+
+    def test_settings_problems_open_settings(self):
+        self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
+        self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
+        self.assertEqual(errors.action_of(ValueError("x")), "retry")
+        with self.assertRaises(SettingsError):
+            config.Settings(provider="openai", url=config.PROVIDERS["openai"][1], model="x").validate()
+        settings = prefs("deepl", use_key=True)
+        with patch("bellelangue.model.send") as send, self.assertRaises(SettingsError):
+            model.translate(settings, "hello sk-abcdefghijklmn")
+        send.assert_not_called()
+
     def test_real_loopback_request(self):
         received = []
 
@@ -214,6 +252,29 @@ class WorkerTests(unittest.TestCase):
         for data in (b"{}", b"\xff", b'{"text":3}', b'{"text":"hey","target":"bad"}'):
             self.assertIn("error", worker.process(data))
         translate.assert_called_once()
+
+    @patch("bellelangue.worker.config.load", return_value=config.Settings())
+    @patch("bellelangue.worker.model.translate")
+    def test_errors_name_the_action_that_helps(self, translate, _):
+        for problem, action in (
+            (SettingsError("Download French → English in Bellelangue settings."), "settings"),
+            (errors.ChoiceError("Detected English. Choose a different source or target language."), None),
+            (ValueError("Couldn’t reach the provider. Check the server and API address."), "retry"),
+        ):
+            with self.subTest(problem=type(problem).__name__):
+                translate.side_effect = problem
+                result = worker.process(b'{"text":"Bonjour"}')
+                self.assertEqual(result.get("action"), action)
+                self.assertEqual(result["error"], str(problem))
+                self.assertEqual(result["text"], "Bonjour")
+        translate.side_effect = RuntimeError("private detail")
+        result = worker.process(b'{"text":"Bonjour"}')
+        self.assertNotIn("action", result)
+        self.assertNotIn("private detail", result["error"])
+        for data in (b"", b'{"text":"x" * 5000}', b'{"text":"x\x00y"}'):
+            result = worker.process(data)
+            self.assertIn("error", result)
+            self.assertNotIn("action", result)
 
     def test_image_limits(self):
         with self.assertRaises(ValueError):

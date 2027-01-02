@@ -134,6 +134,7 @@ class RecognizeTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("'fra'", message)
         self.assertIn("eng", message)
+        self.assertIn("Deselect it in Bellelangue settings", message)
 
     def test_invalid_language_raises_without_running_tesseract(self):
         run = fake_run(b"eng\n", b"text\n")

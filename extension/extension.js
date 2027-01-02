@@ -317,10 +317,7 @@ export default class Bellelangue extends Extension {
         const content = column('bl-content');
         let focus = sheet;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
-        const settings = button('Settings', () => {
-            this._close();
-            Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
-        }, 'emblem-system-symbolic');
+        const settings = button('Settings', () => this._openSettings(), 'emblem-system-symbolic');
         if (pick) {
             top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
             top.add_child(paragraph(pick === 'source' ? 'Translate from' : 'Translate into', 'bl-heading'));
@@ -347,6 +344,9 @@ export default class Bellelangue extends Extension {
             top.add_child(into);
             top.add_child(new St.Widget({x_expand: true}));
             top.add_child(settings);
+            if (state.via)
+                // The packs have no direct route, so the text went through this language.
+                content.add_child(paragraph('via ' + state.via, 'bl-via'));
             const original = new St.BoxLayout({style_class: 'bl-row'});
             const long = [...state.text].length > 100 || state.text.split('\n').length > 3;
             let text = state.text;
@@ -403,10 +403,14 @@ export default class Bellelangue extends Extension {
             if (voiceAvailable)
                 actions.add_child(button('Listen', b => this._listen(b, state.translation, state.target)));
             sheet.add_child(actions);
-        } else if (!pick && state.error && state.text) {
-            sheet.add_child(button('Try again', () => this._translate({
-                text: state.text, target: state.target, source: state.source,
-            })));
+        } else if (!pick && state.error) {
+            // Offer the one action that helps. A wrong language needs the pickers, not a retry.
+            if (state.action === 'settings')
+                sheet.add_child(button('Open Settings', () => this._openSettings(), '', 'bl-primary'));
+            else if (state.action === 'retry' && state.text)
+                sheet.add_child(button('Try again', () => this._translate({
+                    text: state.text, target: state.target, source: state.source,
+                })));
         }
         const [x, y, above] = this._anchor;
         const height = sheet.get_preferred_height(sheet.width)[1];
@@ -415,6 +419,11 @@ export default class Bellelangue extends Extension {
         sheet.set_position(Math.round(Math.max(area.x + 10, Math.min(x, area.x + area.width - sheet.width - 10))),
             Math.round(Math.max(area.y + 10, Math.min(topY, bottom - height))));
         focus.grab_key_focus();
+    }
+
+    _openSettings() {
+        this._close();
+        Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
     }
 
     _copy(text, widget) {

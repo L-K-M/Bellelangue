@@ -3,6 +3,7 @@
 import hashlib
 import http.client
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .errors import ChoiceError, SettingsError
 from .languages import LANGUAGES, OFFLINE
 
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bellelangue"
@@ -31,7 +33,27 @@ PAIRS = {
 
 
 def installed(pair):
-    return PYTHON.exists() and (ROOT / "packs" / pair / "model/model.bin").exists()
+    """The pack's files are present, whatever state the engine is in."""
+    return (ROOT / "packs" / pair / "model/model.bin").exists()
+
+
+def stale_runtime():
+    """True when the engine folder exists but cannot be reused.
+
+    After a system upgrade the interpreter the engine was built from may be gone, or the
+    folder may hold another Python version. `venv` leaves such a folder as it is.
+    """
+    runtime = PYTHON.parents[1]
+    if not runtime.exists():
+        return False
+    if not PYTHON.exists():
+        return True
+    try:
+        config = (runtime / "pyvenv.cfg").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return True
+    version = re.search(r"^version\s*=\s*(\d+)\.(\d+)", config, re.MULTILINE)
+    return version is None or (int(version[1]), int(version[2])) != sys.version_info[:2]
 
 
 def label(pair):
@@ -49,7 +71,11 @@ def runtime_ready():
 def prepare_runtime():
     options = {"timeout": 180, "stdin": subprocess.DEVNULL, "capture_output": True}
     try:
-        # Re-running venv also repairs a partially installed interpreter.
+        if stale_runtime():
+            # venv never replaces a dangling interpreter link, so start with an empty folder.
+            # Packs live beside the engine and are kept.
+            shutil.rmtree(PYTHON.parents[1])
+        # Re-running venv also completes a partially installed engine of the same Python.
         subprocess.run(
             [sys.executable, "-I", "-m", "venv", PYTHON.parents[1]], check=True, **options
         )
@@ -172,9 +198,9 @@ def detect(text):
 
 def route(source, target):
     if source == target:
-        raise ValueError(f"Detected {LANGUAGES[target]}. Choose a different source or target language.")
+        raise ChoiceError(f"Detected {LANGUAGES[target]}. Choose a different source or target language.")
     if source not in OFFLINE or target not in OFFLINE:
-        raise ValueError("Choose a language supported by your offline packs or change providers.")
+        raise ChoiceError("Choose a language supported by your offline packs or change providers.")
     if "en" in (source, target):
         return [f"{source}_{target}"]
     return [f"{source}_en", f"en_{target}"]
@@ -184,11 +210,15 @@ def translate_offline(text, source, target):
     if source == "auto":
         source = detect(text)
         if source not in OFFLINE:
-            raise ValueError("Couldn’t identify a supported language. Choose the source language.")
+            raise ChoiceError("Couldn’t identify a supported language. Choose the source language.")
     pairs = route(source, target)
     missing = [label(p) for p in pairs if not installed(p)]
     if missing:
-        raise ValueError("Download " + " and ".join(missing) + " in Bellelangue settings.")
+        raise SettingsError("Download " + " and ".join(missing) + " in Bellelangue settings.")
+    if not PYTHON.exists():
+        raise SettingsError(
+            "The offline engine needs a repair. Open Bellelangue settings and choose Repair."
+        )
     try:
         value = subprocess.run(
             [
@@ -207,4 +237,4 @@ def translate_offline(text, source, target):
         raise ValueError(
             "Offline translation failed. Check the installed packs or try less text."
         ) from None
-    return value, source
+    return value, source, pairs

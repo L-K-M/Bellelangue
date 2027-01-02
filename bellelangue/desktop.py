@@ -117,8 +117,19 @@ class Window(Adw.ApplicationWindow):
         self.actions = Gtk.Box(spacing=8)
         self.actions.append(self.copy)
         self.actions.append(self.read_translation)
+        # An error gets the error colour and the one action that helps.
+        self.error = label(selectable=True)
+        self.failure = Gtk.Box(css_classes=["error"])
+        self.failure.append(self.error)
+        self.retry = Gtk.Button(label="Try again")
+        self.retry.connect("clicked", self.translate)
+        self.open_settings = Gtk.Button(label="Open Settings")
+        self.open_settings.connect("clicked", self.settings)
+        self.recovery = Gtk.Box(spacing=8)
+        self.recovery.append(self.retry)
+        self.recovery.append(self.open_settings)
         self.speech_error = label(visible=False)
-        for widget in (self.output, self.note, self.actions):
+        for widget in (self.output, self.note, self.actions, self.failure, self.recovery):
             self.result.append(widget)
         box.append(self.result)
         box.append(self.speech_error)
@@ -320,19 +331,31 @@ class Window(Adw.ApplicationWindow):
         self.display(state)
 
     def display(self, state):
+        failed = "error" in state
+        action = state.get("action")
         self.result.set_visible(True)
-        self.output.set_visible("translation" in state)
-        self.actions.set_visible("translation" in state)
+        self.output.set_visible(not failed)
+        self.actions.set_visible(not failed)
         self.copy.set_label("Copy translation")
         self.output.set_label(state.get("translation", ""))
-        self.note.set_label(state.get("error") or state.get("note", ""))
+        self.error.set_label(state.get("error", "") if failed else "")
+        self.note.set_label("" if failed else state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
+        self.failure.set_visible(failed)
+        self.retry.set_visible(failed and action == "retry")
+        self.open_settings.set_visible(failed and action == "settings")
+        self.recovery.set_visible(failed and action in ("retry", "settings"))
         source = self.detected = state.get("detected", "")
         self.read_original.set_visible(
             self.voice_available and (bool(source) or self.source.get_selected() != 0)
         )
-        if source and self.source.get_selected() == 0:
-            self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
+        # Never keep the detected language of an earlier translation.
+        provider = config.PROVIDERS[self.prefs.provider][0]
+        detected = source and self.source.get_selected() == 0
+        # French → German runs through English with the offline packs: say so, the middle step
+        # can change meaning.
+        via = f" via {state['via']}" if state.get("via") else ""
+        self.engine.set_label(f"{LANGUAGES[source]}{via} · {provider}" if detected or via else provider)
         self.input.grab_focus()
 
 
