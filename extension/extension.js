@@ -318,8 +318,14 @@ export default class Bellelangue extends Extension {
         let focus = sheet;
         const close = button('Close', () => this._close(), 'window-close-symbolic');
         const settings = button('Settings', () => {
+            try {
+                Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
+            } catch {
+                this._show({...state, busy: '', action: 'settings',
+                    error: 'Couldn’t open Settings. Check that Bellelangue is installed correctly.'});
+                return;
+            }
             this._close();
-            Gio.Subprocess.new([...this._launcher, '--settings'], Gio.SubprocessFlags.NONE);
         }, 'emblem-system-symbolic');
         if (pick) {
             top.add_child(button('Back', () => this._draw('', pick), 'go-previous-symbolic'));
@@ -403,7 +409,7 @@ export default class Bellelangue extends Extension {
             if (voiceAvailable)
                 actions.add_child(button('Listen', b => this._listen(b, state.translation, state.target)));
             sheet.add_child(actions);
-        } else if (!pick && state.error && state.text) {
+        } else if (!pick && state.error && state.text && !state.action) {
             sheet.add_child(button('Try again', () => this._translate({
                 text: state.text, target: state.target, source: state.source,
             })));
