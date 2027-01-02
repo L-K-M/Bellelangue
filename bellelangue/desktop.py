@@ -12,6 +12,7 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
 from . import config, offline
 from .languages import LANGUAGES
+from .model import LIMIT
 from .preferences import Preferences, background, extension_status, group, selected
 
 
@@ -30,6 +31,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.fitting = 0
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
@@ -76,11 +78,10 @@ class Window(Adw.ApplicationWindow):
             can_target=False,
         )
         field = Gtk.Overlay()
-        field.set_child(
-            Gtk.ScrolledWindow(
-                child=self.input, min_content_height=110, hscrollbar_policy=Gtk.PolicyType.NEVER
-            )
+        self.scroll = Gtk.ScrolledWindow(
+            child=self.input, min_content_height=110, hscrollbar_policy=Gtk.PolicyType.NEVER
         )
+        field.set_child(self.scroll)
         field.add_overlay(self.hint)
         field.add_css_class("card")
         field.set_overflow(Gtk.Overflow.HIDDEN)
@@ -88,6 +89,8 @@ class Window(Adw.ApplicationWindow):
         controls = Gtk.Box(spacing=8)
         self.engine = label(hexpand=True)
         controls.append(self.engine)
+        self.count = Gtk.Label(visible=False, css_classes=["numeric", "caption"])
+        controls.append(self.count)
         self.copy_original = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy original")
         self.copy_original.connect("clicked", self.copy_input)
         controls.append(self.copy_original)
@@ -194,14 +197,29 @@ class Window(Adw.ApplicationWindow):
         self.update_setup()
         self.changed()
 
+    def fit_input(self):
+        """Grow with the text. The page would otherwise shrink the field for a long translation."""
+        self.fitting = 0
+        width = self.input.get_width()
+        if width:
+            height = self.input.measure(Gtk.Orientation.VERTICAL, width).natural
+            self.scroll.set_min_content_height(max(110, min(height, 230)))
+        return GLib.SOURCE_REMOVE
+
     def changed(self, *_):
         self.stop_speech()
         self.detected = ""
         self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
         self.result.set_visible(False)
-        empty = self.buffer.get_char_count() == 0
+        length = self.buffer.get_char_count()
+        empty = length == 0
+        # GTK measures new text in an idle handler of higher priority.
+        self.fitting = self.fitting or GLib.idle_add(self.fit_input)
+        self.count.set_visible(length > 0.8 * LIMIT)
+        self.count.set_label(f"{length:,} of {LIMIT:,} characters")
+        (self.count.add_css_class if length > LIMIT else self.count.remove_css_class)("error")
         self.hint.set_visible(empty)
-        self.go.set_sensitive(not empty)
+        self.go.set_sensitive(0 < length <= LIMIT)
         self.copy_original.set_sensitive(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
         self.read_original.set_visible(
@@ -324,7 +342,10 @@ class Window(Adw.ApplicationWindow):
         self.output.set_visible("translation" in state)
         self.actions.set_visible("translation" in state)
         self.copy.set_label("Copy translation")
-        self.output.set_label(state.get("translation", ""))
+        translation = state.get("translation", "")
+        self.output.set_label(translation)
+        # A heading style suits a sentence, not a page.
+        self.output.set_css_classes(["title-3"] if len(translation) <= 180 else [])
         self.note.set_label(state.get("error") or state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
         source = self.detected = state.get("detected", "")

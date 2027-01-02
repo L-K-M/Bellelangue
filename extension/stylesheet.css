@@ -17,6 +17,7 @@
   font-size: 1.22em;
   font-weight: 600;
 }
+.bl-long { font-size: 1.05em; font-weight: normal; }
 .bl-error { color: #ffd9c7; }
 .bl-row { spacing: 6px; }
 .bl-button {
