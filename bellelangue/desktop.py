@@ -29,6 +29,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
+        self.configuring = False
         self.speech = None
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
@@ -179,22 +180,39 @@ class Window(Adw.ApplicationWindow):
         )
 
     def configure(self, prefs):
+        first = not hasattr(self, "prefs")
         self.prefs = prefs
-        self.targets = offline.OFFLINE if prefs.provider == "offline" else LANGUAGES
-        self.sources = {"auto": "Detect language", **self.targets}
-        for menu, mapping, value in (
-            (self.source, self.sources, prefs.source),
-            (self.target, self.targets, prefs.target),
-        ):
-            menu.set_model(Gtk.StringList.new(list(mapping.values())))
-            menu.set_enable_search(len(mapping) > 12)
-            menu.set_selected(list(mapping).index(value))
-        self.engine.set_label(config.PROVIDERS[prefs.provider][0])
+        self.configuring = True
+        try:
+            self.targets = offline.OFFLINE if prefs.provider == "offline" else LANGUAGES
+            self.sources = {"auto": "Detect language", **self.targets}
+            for menu, mapping, value in (
+                (self.source, self.sources, prefs.source),
+                (self.target, self.targets, prefs.target),
+            ):
+                menu.set_model(Gtk.StringList.new(list(mapping.values())))
+                menu.set_enable_search(len(mapping) > 12)
+                menu.set_selected(list(mapping).index(value))
+        finally:
+            self.configuring = False
         self.setup.set_title("Download an offline pack or choose a provider.")
         self.update_setup()
-        self.changed()
+        if first or not self.result.get_visible():
+            self.changed()
+            return
+        # Saving Settings keeps the translation that is already on screen.
+        self.stop_speech()
+        engine = config.PROVIDERS[prefs.provider][0]
+        if self.detected and self.source.get_selected() == 0:
+            engine = f"{LANGUAGES[self.detected]} · {engine}"
+        self.engine.set_label(engine)
+        self.read_original.set_visible(
+            self.voice_available and (bool(self.detected) or self.source.get_selected() != 0)
+        )
 
     def changed(self, *_):
+        if self.configuring:
+            return
         self.stop_speech()
         self.detected = ""
         self.engine.set_label(config.PROVIDERS[self.prefs.provider][0])
