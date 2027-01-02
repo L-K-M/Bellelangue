@@ -99,6 +99,7 @@ class Preferences(Adw.Dialog):
     def __init__(self, parent):
         super().__init__(title="Settings", content_width=520, content_height=660)
         self.parent_window = parent
+        self.is_closed = False
         self.saved = prefs = parent.prefs
         self.toolbar = Adw.ToolbarView()
         self.set_child(self.toolbar)
@@ -175,10 +176,16 @@ class Preferences(Adw.Dialog):
         self.model.connect("changed", self.destination_changed)
         self.key.connect("changed", self.picker.invalidate)
         self.forget.connect("notify::active", self.forget_changed)
-        self.connect("closed", lambda *_: self.picker.invalidate())
+        self.connect("closed", self.closed_dialog)
         self.refresh_provider()
 
+    def closed_dialog(self, *_):
+        self.is_closed = True
+        self.picker.invalidate()
+
     def show_ocr(self, codes, problem):
+        if self.is_closed:
+            return
         if problem:
             self.recognition.set_subtitle(problem)
             return
@@ -208,7 +215,9 @@ class Preferences(Adw.Dialog):
             button.set_sensitive(not installed)
         self.engine_row.set_visible(count > 0 and not offline.runtime_ready())
         self.packs.set_subtitle(
-            f"{count} installed" if count else "Download a pair to translate offline"
+            f"{count} installed · Downloads install immediately"
+            if count
+            else "Downloads install immediately · Save applies other settings"
         )
 
     def cancel_download(self, *_):
@@ -274,6 +283,8 @@ class Preferences(Adw.Dialog):
         provider = selected(self.provider, PROVIDERS)
         local = provider == "offline"
         self.pack_group.set_visible(local)
+        if local and not any(offline.installed(pair) for pair in offline.PAIRS):
+            self.packs.set_expanded(True)
         if local != (self.targets is offline.OFFLINE):
             source = selected(self.source, self.sources)
             target = selected(self.target, self.targets)
@@ -306,8 +317,8 @@ class Preferences(Adw.Dialog):
         )
         if local:
             description = (
-                "Download packs from Argos. The first download also installs the translation "
-                "engine from PyPI. Translations stay on this device."
+                "Download a pack to translate offline. The first download installs the "
+                "translation engine. Translations stay on this device."
             )
         elif remote:
             description = "API keys are stored in your desktop keyring."

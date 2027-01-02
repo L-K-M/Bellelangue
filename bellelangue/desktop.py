@@ -30,9 +30,11 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.closed = False
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
+        self.connect("close-request", self.closing)
         toolbar = Adw.ToolbarView()
         bar = Adw.HeaderBar()
         self.gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
@@ -154,10 +156,15 @@ class Window(Adw.ApplicationWindow):
             self.setup.set_revealed(True)
         self.input.grab_focus()
 
+    def closing(self, *_):
+        self.closed = True
+
     def check_shell(self, enable=False):
         self.enable.set_sensitive(False)
 
         def done(message, problem):
+            if self.closed:
+                return
             self.enable.set_sensitive(True)
             self.enable.set_visible(bool(problem or message))
             self.shortcuts.set_description(problem or (message if enable else "") or "")
