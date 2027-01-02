@@ -159,6 +159,19 @@ The three pull requests of the crux-alpha-free review:
   1–120 second `Retry-After` hint only for throttling/outages, without ever
   exposing response bodies or untrusted header text.
 
+The three pull requests from the mimo-2-6-flash-free review:
+
+- [#72](https://github.com/L-K-M/Bellelangue/pull/72): keep the popup request
+  (and a captured image) on launcher failures and the 120 s timeout so Try again
+  appears, remember the last language list, and render a text state without one
+  as a static pair instead of crashing.
+- [#73](https://github.com/L-K-M/Bellelangue/pull/73): keep the visible desktop
+  translation when Settings are saved, by suppressing the input-driven reset
+  while `configure` runs and refreshing only config-dependent parts.
+- [#75](https://github.com/L-K-M/Bellelangue/pull/75): return the provider
+  display name from the worker and show it as a quiet caption in the popup, so
+  the user can see whether the text stayed on the device.
+
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
 overlaps #30 and #31; and #38 overlaps #8. In each case keep the more complete
@@ -227,6 +240,17 @@ below; keep its `EN-US`/`PT-PT` defaults unless the wider work deliberately
 changes them. #69 overlaps #59 only in the error-handling area: #69 owns the
 HTTP message text and `Retry-After` parser, while #59 owns contextual recovery
 actions. Preserve both when reconciling the desktop and popup PRs.
+
+The mimo-2-6-flash-free pull requests overlap the popup and desktop clusters:
+#72 shares the popup state handling of #29, #34, #43, #54 and #59 (keep its
+request-preserving timeout/failure states and `retryImage` when reconciling);
+#73 shares `desktop.py` `configure`/`changed` with #7, #20, #25, #31, #35, #37,
+#49, #52, #56 and #59 (keep the visible result across Save); #75 adds an
+`engine` key to the worker result and a caption under the popup answer, so
+preserve it beside #59's `action` key, #68's “via English” note and the popup
+theme classes of #39/#44. #29 and #43 already choose the monitor under the
+invocation anchor, and #53 already retries sparse OCR with `--psm 11`, so those
+two gaps need no separate work.
 
 ## Correctness and recovery
 
@@ -465,6 +489,35 @@ What remains:
   packs, refused consent, a local server that is down, malformed model output
   and a failed retry. They were driven in the headless Shell with prepared
   states only.
+- Launcher-level failures and the 120 s timeout now keep the request (and the
+  capture image) in #72, so Try again is offered for them too, and a first
+  request that failed before any language list renders a static pair instead of
+  crashing. Keep that when reconciling with #29's dimmed state and #34/#54's
+  stop controls.
+
+### Where focus goes after a desktop translation
+
+`display()` calls `self.input.grab_focus()` after every answer. That suits
+typing the next phrase immediately, but a keyboard user who wants to copy the
+result must Tab through the composer controls first, while the popup returns
+focus to the control that initiated the change. #31 changes the desktop to
+`(menu or self.input).grab_focus()`.
+
+Decide deliberately: either keep input focus for fast retyping and make the
+result actions reachable in one step (an explicit accelerator for Copy
+translation), or return focus to the Translate button so Tab reaches the result
+next. Test the whole path with the keyboard only, including errors and Listen.
+
+### Select the popup answer for partial copy
+
+The popup's original, translation and note are `St.Label`s, so only the main
+Copy translation action can take text; copying one sentence means opening the
+window or retyping. Make the translated label selectable (`clutter_text.editable`
+and reactive) and let the arrow keys move the caret while it has focus instead
+of `moveFocus` stealing them; keep Ctrl+C copying the full translation when
+focus is elsewhere, and keep #75's engine caption outside the selectable label.
+Test arrow keys, Tab order, Ctrl+C precedence, the search field, pick states and
+Escape. This must land after #26/#30/#43/#45 settle the picker focus model.
 
 ### Small remains of #15, #29 and #37
 
@@ -552,6 +605,15 @@ Validate demand before adding permanent controls.
 - **Opt-in history:** only consider this as a separate privacy decision. Keep
   the current no-history default, with explicit retention, delete-all and
   secret filtering if it is ever implemented.
+- **Drop a text file on the window:** translate the contents of a dropped
+  plain-text or Markdown file, capped by the existing 4,000-character limit,
+  with the file name shown as a quiet hint and nothing written to disk. Treat
+  it as a new input surface: check consent, the over-limit state and the
+  OCR-free path first.
+- **Live offline translation while typing:** with a warm helper (see Offline
+  model loading), a short debounce could translate offline text as it is typed.
+  Keep it offline-only (no hidden provider cost or consent change), cancel on
+  edit, and never let it replace an explicit request.
 
 ### A second language instead of an error
 
@@ -603,6 +665,8 @@ come from iso-codes.
 - Add a plain statement of when text leaves the device to the native About
   dialog from #40. Keep it read-only and native; do not turn it into a
   marketing page.
+- The README shortcut table mixes popup shortcuts (Esc, Ctrl+C) and window
+  shortcuts (Ctrl+Enter, Ctrl+,) without naming the surface; say which is which.
 
 ### Keep delight subordinate to the translation
 
@@ -789,6 +853,14 @@ Measure cold detection before changing the architecture. A small in-memory
 cache for identical short strings is lower risk than a persistent worker, but
 must have no disk persistence and must not become a translation-history
 feature. Revisit detection after the offline multi-line batching measurement.
+
+Correction: the worker is spawned per request (`data/bellelangue` →
+`worker.main`) and exits after one answer, so an in-memory cache inside the
+worker process never sees a second identical string. A cache only helps in a
+long-lived helper (the same decision as model loading) or in the Shell/desktop
+process, which does not run detection today. One combined detection and
+translation engine process (measured below) is the more direct saving for
+one-to-eight-word text.
 
 Measured on 2026-01-02 through the real worker with the real French → English
 pack, warm, on an Apple silicon Mac: 50 ms worker start, 205 ms for a short
@@ -1064,6 +1136,21 @@ The crux-alpha-free harness (#62) also established these details:
 - PR #69 passed 62 unit tests, including real loopback 429/401 responses for
   `Retry-After` and body-free error wording. No live provider, rate limit or
   outage was contacted.
+- PR #72 drove the real extension in the headless Shell with a stub launcher:
+  a normal translation and Ctrl+C, a worker-style error with Try again, a 1 s
+  timeout on a first request (no language list: static pair, no crash) and after
+  a successful response (language buttons kept), a successful retry in every
+  case, an injected `retryImage` state, and Escape. The 54 baseline tests were
+  unchanged. The real 120 s timeout, a real area drag and multi-monitor layout
+  were not tested.
+- PR #73 added three GTK tests in `tests/test_desktop_window.py` (skipped
+  without GTK or a display): 57 tests pass in the container image, and on the
+  Mac 3 are skipped; a popup smoke check passed. A full Settings dialog Save
+  click and rendering were not exercised.
+- PR #75 checked the caption in the headless popup with a stub response: the
+  translation and "Offline language packs" render below the original; 55 unit
+  tests pass. Real providers, real offline inference and light or
+  high-contrast rendering were not tested.
 
 - The GLM-5.4 pull requests (#58, #59, #60, #61, #63, #65 to #68) ran their
   unit tests on the Mac and in this image. Popup and window states were driven
@@ -1093,7 +1180,11 @@ is intentionally rejected in favour of 127.0.0.1; the worker's 65,536-byte
 text cap still exceeds the worst-case escaped JSON for 4,000 characters and
 its 32 MiB image cap matches the extension; `offline.unpack` is protected by
 both an exact-name allow-list and the pinned whole-archive checksum; and the
-release/signing scripts already verify the pinned key and signed indexes.
+release/signing scripts already verify the pinned key and signed indexes; the
+popup's `_listen` switch kills the previous eSpeak process through
+`_stopProcess` and stale callbacks bail out on `task !== this._task`, so there
+is no overlapping-audio bug; and `Adw.ApplicationWindow.get_visible_dialog()`
+exists since libadwaita 1.5, so the desktop guard is safe.
 
 ## Smaller items from the MiniMax-M4 review
 
