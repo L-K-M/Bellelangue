@@ -18,6 +18,7 @@ Requires: python3-gobject
 Requires: python3-pillow
 Requires: python3-langdetect
 Requires: python3-pip
+Requires: python3-venv
 Requires: libsecret
 Requires: libadwaita >= 1.5
 Requires: gnome-shell >= 49
