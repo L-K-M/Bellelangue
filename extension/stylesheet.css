@@ -11,6 +11,7 @@
 .bl-heading { font-weight: bold; padding: 6px; }
 .bl-original { color: #d5d2d4; }
 .bl-note { color: #f2d6a3; }
+.bl-empty { color: #d5d2d4; padding: 8px 6px; }
 .bl-translation {
   border-top: 1px solid rgba(255,255,255,0.16);
   padding-top: 10px;
@@ -19,16 +20,31 @@
 }
 .bl-error { color: #ffd9c7; }
 .bl-row { spacing: 6px; }
+.bl-choices { spacing: 4px; }
+.bl-choice { spacing: 8px; }
+.bl-swap { padding: 5px; }
+.bl-search {
+  margin: 0 5px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background-color: #343238;
+  color: #fff;
+  border: 1px solid rgba(255,255,255,0.16);
+}
+.bl-search:focus {
+  border-color: #f7d692;
+  box-shadow: none;
+}
 .bl-button {
   border-radius: 9px;
-  padding: 6px 9px;
-  border: 1px solid transparent;
+  padding: 5px 8px;
+  border: 2px solid transparent;
   background-color: #413f44;
   color: #fff;
-  font-weight: bold;
+  font-weight: normal;
 }
 .bl-button:hover { background-color: #535057; }
 .bl-button:focus { border-color: #f7d692; }
 .bl-button:active { background-color: #343438; }
-.bl-primary { background-color: #973756; }
+.bl-primary { background-color: #973756; font-weight: bold; }
 .bl-primary:hover { background-color: #ab4264; }
