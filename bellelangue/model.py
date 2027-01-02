@@ -89,7 +89,9 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
                 raise ValueError(
                     f"Couldn’t load models (HTTP {response.status}). Check the API address and key."
                 )
-            raise ValueError(f"Provider returned HTTP {response.status}. Check the model, API key and quota.")
+            raise ValueError(
+                f"Provider returned HTTP {response.status}. Check the model, API key and quota."
+            )
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise ValueError(INVALID_CATALOG if discovery else INVALID)
@@ -187,7 +189,9 @@ def request(settings, text, key):
     else:
         language = LANGUAGES[target]
         instruction = (
-            "Detect the source language." if source == "auto" else f"Source language is {LANGUAGES[source]}."
+            "Detect the source language."
+            if source == "auto"
+            else f"Source language is {LANGUAGES[source]}."
         )
         system = (
             f"Translate the entire text into {language}. {instruction} Preserve paragraphs and meaning. "
