@@ -75,7 +75,10 @@ def http_error_message(status, retry_after=None, *, discovery=False):
         if status == 429:
             return f"Couldn’t load models (HTTP {status}): the provider’s rate limit was reached.{suffix}"
         if 500 <= status < 600:
-            return f"Couldn’t load models (HTTP {status}): the provider is temporarily unavailable."
+            return (
+                f"Couldn’t load models (HTTP {status}): the provider is temporarily unavailable."
+                + suffix
+            )
         return f"Couldn’t load models (HTTP {status}). Check the API address and key."
     if status in (401, 403):
         return (
@@ -87,7 +90,7 @@ def http_error_message(status, retry_after=None, *, discovery=False):
     if status == 429:
         return f"The provider’s rate limit was reached (HTTP {status}). Wait a moment and try again.{suffix}"
     if 500 <= status < 600:
-        return f"The provider had a server error (HTTP {status}). Try again later."
+        return f"The provider had a server error (HTTP {status}). Try again later.{suffix}"
     return f"Provider returned HTTP {status}. Check the model ID, API address, key and quota."
 
 
