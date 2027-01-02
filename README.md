@@ -20,7 +20,7 @@ Translate a selection or draw a rectangle around text on your GNOME desktop. The
 | Ctrl + Enter | Translate in the desktop window |
 | Ctrl + , | Open settings in the desktop window |
 
-Use the language buttons to correct the detected source or try another target. Navigate the popup with Tab or the arrow keys and press Enter to choose. Page Up and Page Down scroll long translations. Expand a long original with the down arrow beside it. The copy icon always copies the full original, including text recognised from the screen.
+Use the language buttons to correct the detected source or try another target. Each language picker has a search field: type to filter by name or code, use the arrow keys to move between the field and matches, and press Enter to choose. The current language has a check mark. Once a translation is shown, the button between the languages swaps them and translates the result in the reverse direction. Navigate the popup with Tab or the arrow keys and press Enter to choose. Page Up and Page Down scroll long translations. Expand a long original with the down arrow beside it. The copy icon always copies the full original, including text recognised from the screen.
 
 The speaker beside the original reads it aloud once the source language is known. **Listen** reads the translation. Press the same control again to stop. These controls appear when eSpeak NG is installed and require a voice for that language. With Flatpak, use the GNOME popup for playback through the host.
 
