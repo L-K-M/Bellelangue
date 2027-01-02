@@ -112,7 +112,8 @@ class RecognizeTests(unittest.TestCase):
         arguments, kwargs = run.calls[-1]
         self.assertEqual(
             arguments,
-            ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"],
+            ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"]
+            + ["-c", "tessedit_create_txt=1", "-c", "tessedit_create_tsv=1"],
         )
         self.assertEqual(kwargs["input"], PNG)
         self.assertTrue(kwargs["capture_output"])
@@ -199,6 +200,60 @@ class RecognizeTests(unittest.TestCase):
         run = fake_run(b"eng\n", "already text\n")
         with mock.patch.object(ocr.subprocess, "run", run):
             self.assertEqual(ocr.recognize(PNG, "eng"), "already text")
+
+
+def positions(*lines, pitch=24):
+    """What Tesseract prints for lines of 10 pixels per character. None leaves a gap."""
+    rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
+    for number, line in enumerate(lines):
+        left = 0
+        for word in (line or "").split():
+            width = 10 * len(word)
+            rows.append(f"5\t1\t1\t1\t{number}\t1\t{left}\t{number * pitch}\t{width}\t15\t96.5\t{word}")
+            left += width + 10
+    return "\n".join([*rows, *(line or "" for line in lines)]).encode()
+
+
+class ParagraphTests(unittest.TestCase):
+    def read(self, *lines):
+        with mock.patch.object(ocr.subprocess, "run", fake_run(b"eng\n", positions(*lines))):
+            return ocr.recognize(PNG, "eng")
+
+    def test_wrapped_lines_are_joined(self):
+        self.assertEqual(
+            self.read("Der Zug nach Berlin hat wegen einer", "Störung im Stellwerk leider große", "Verspätung."),
+            "Der Zug nach Berlin hat wegen einer Störung im Stellwerk leider große Verspätung.",
+        )
+
+    def test_a_gap_separates_paragraphs(self):
+        self.assertEqual(
+            self.read("The library is closed on", "Monday.", None, "Please return books at the", "town hall."),
+            "The library is closed on Monday.\n\nPlease return books at the town hall.",
+        )
+
+    def test_short_lines_and_lists_stay_apart(self):
+        for lines in (
+            ("File", "Open recent", "Close all windows without saving", "Quit"),
+            ("- bread and butter and milk", "- two bottles of red wine"),
+            ("Dear Anna,", "the train was late again today and", "I missed you."),
+        ):
+            with self.subTest(lines=lines):
+                self.assertTrue(self.read(*lines).startswith(lines[0] + "\n" + lines[1][:5]))
+
+    def test_hyphenated_words(self):
+        for end, start, joined in (
+            ("Bahn-", "hof wird heute umgebaut", "der neue Bahnhof wird"),
+            ("Ein-", "und Ausgang sind gesperrt", "der neue Ein- und Ausgang"),
+            ("Nord-", "Süd-Tunnel ist gesperrt", "der neue Nord-Süd-Tunnel"),
+        ):
+            with self.subTest(end=end):
+                self.assertIn(joined, self.read("heute ist der neue " + end, start))
+
+    def test_chinese_is_joined_without_a_space(self):
+        self.assertEqual(ocr.join("图书馆今天", "关闭"), "图书馆今天关闭")
+
+    def test_right_to_left_text_is_unchanged(self):
+        self.assertEqual(self.read("א ב ג ד ה", "ו ז"), "א ב ג ד ה\nו ז")
 
 
 if __name__ == "__main__":
