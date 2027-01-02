@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import math
 import re
 from urllib.parse import urlencode, urlsplit
 
@@ -13,13 +14,81 @@ MAX_REPLY = 128 * 1024
 MAX_CATALOG = 4 * 1024 * 1024
 INVALID_CATALOG = "Couldn’t read the provider’s model list. Enter a model ID manually."
 BAD = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
-PRIVATE = re.compile(
-    r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}"
-    r"|\b(?:password|passphrase|secret|api[_ -]?key|token|authorization)\s*[:=]"
-    r"|\bbearer\s+\S+|\b[a-zA-Z0-9_-]{36,}\b|\b(?:\d[ -]?){13,19}\b",
+# Keys with a known prefix, and words that introduce a credential.
+PREFIX = re.compile(
+    r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|AIza|gsk_|hf_"
+    r"|(?:sk|pk|rk)_(?:live|test)_)[\w-]{8,}|\beyJ[\w-]{10,}\.[\w-]{10,}",
     re.IGNORECASE,
 )
+KEYWORD = re.compile(
+    r"\b(?:password|passphrase|secret|api[_ -]?key|token|authorization)\s*[:=]|\bbearer\s+\S+",
+    re.IGNORECASE,
+)
+URL = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|www\.)\S+", re.IGNORECASE)
+LONG = re.compile(r"[A-Za-z0-9_-]{32,}")
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+HEX = re.compile(r"[0-9a-f]+", re.IGNORECASE)
+DIGEST = re.compile(r"(?:sha1|sha256|sha384|sha512|md5|commit|hash|digest|checksum)\s*[:=]?\s*$", re.IGNORECASE)
+DIGITS = re.compile(r"(?:\d[ -]?){13,19}\b")
+ENTROPY = 4.2
 INVALID = "The model returned an unreadable translation. Try another model."
+
+
+def _entropy(token):
+    """Bits per character. Random keys score above 4.2, words and digests below."""
+    return -sum(
+        (token.count(char) / len(token)) * math.log2(token.count(char) / len(token))
+        for char in set(token)
+    )
+
+
+def _keylike(token, before):
+    if not any(char.isdigit() for char in token) or not any(char.isalpha() for char in token):
+        return False
+    if UUID.fullmatch(token):
+        return False
+    if HEX.fullmatch(token):
+        # A hexadecimal key looks exactly like a digest, so only a label tells them apart.
+        return len(token) >= 32 and not DIGEST.search(before)
+    mixed = any(char.isupper() for char in token) and any(char.islower() for char in token)
+    return len(token) >= (32 if mixed else 40) and _entropy(token) >= ENTROPY
+
+
+def _luhn(text):
+    digits = [int(char) for char in text if char.isdigit()]
+    if not 13 <= len(digits) <= 19:
+        return False
+    total = 0
+    for position, digit in enumerate(reversed(digits)):
+        if position % 2:
+            digit *= 2
+            digit -= 9 if digit > 9 else 0
+        total += digit
+    return total % 10 == 0
+
+
+def contains_secret(text):
+    """Best-effort guard against sending credentials to a remote provider.
+
+    Known prefixes, credential keywords and card numbers always count. A long
+    random-looking token counts unless it is a URL path; a labelled digest does
+    not count. Long words and short identifiers do not count either. This can
+    miss a secret that looks like ordinary text.
+    """
+    if PREFIX.search(text) or KEYWORD.search(text):
+        return True
+    if any(_luhn(match.group()) for match in DIGITS.finditer(text)):
+        return True
+    urls = [(match.start(), match.end(), text.find("?", match.start())) for match in URL.finditer(text)]
+    for match in LONG.finditer(text):
+        if not _keylike(match.group(), text[max(0, match.start() - 24):match.start()]):
+            continue
+        for start, end, query in urls:
+            if start <= match.start() < end and (query < 0 or match.start() < query):
+                break
+        else:
+            return True
+    return False
 
 
 def normalize_lines(text):
@@ -220,7 +289,7 @@ def translate(settings, text, key=""):
         value, source = translate_offline(text, settings.source, settings.target)
         note = ""
     else:
-        if settings.remote and PRIVATE.search(text):
+        if settings.remote and contains_secret(text):
             raise ValueError("Skipped text that may contain a secret. Use offline translation.")
         body, headers = request(settings, text, key)
         url = urlsplit(settings.url)
