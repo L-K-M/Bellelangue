@@ -30,6 +30,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bellelangue", default_width=558, default_height=552)
         self.pending = None
         self.speech = None
+        self.copy_serial = 0
         self.voice_available = os.access("/usr/bin/espeak-ng", os.X_OK)
         self.set_icon_name(config.APP_ID)
         self.connect("close-request", self.stop)
@@ -213,10 +214,30 @@ class Window(Adw.ApplicationWindow):
     def copy_text(self, *_):
         self.get_clipboard().set(self.output.get_label())
         self.copy.set_label("Copied")
+        self.copy_serial += 1
+        serial = self.copy_serial
+
+        def restore():
+            if serial == self.copy_serial:
+                self.copy.set_label("Copy translation")
+                self.copy_original.set_icon_name("edit-copy-symbolic")
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add_seconds(2, restore)
 
     def copy_input(self, *_):
         self.get_clipboard().set(self.buffer.get_text(*self.buffer.get_bounds(), False))
         self.copy_original.set_icon_name("object-select-symbolic")
+        self.copy_serial += 1
+        serial = self.copy_serial
+
+        def restore():
+            if serial == self.copy_serial:
+                self.copy.set_label("Copy translation")
+                self.copy_original.set_icon_name("edit-copy-symbolic")
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add_seconds(2, restore)
 
     def stop_speech(self):
         if self.speech:
