@@ -59,7 +59,13 @@ def process(data, image=False):
             raise ValueError("Select up to 4,000 characters.")
         if model.BAD.search(text):
             raise ValueError("Select plain text without control characters.")
-        result.update(text=text, source=prefs.source, target=prefs.target, languages=choices)
+        result.update(
+            text=text,
+            source=prefs.source,
+            target=prefs.target,
+            languages=choices,
+            engine=config.PROVIDERS[prefs.provider][0],
+        )
         token = keyring(prefs) if prefs.use_key else ""
         result.update(model.translate(prefs, text, token))
     except ValueError as exc:

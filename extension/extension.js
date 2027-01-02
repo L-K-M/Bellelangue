@@ -381,6 +381,8 @@ export default class Bellelangue extends Extension {
                 content.add_child(paragraph(state.translation, 'bl-translation'));
             if (state.note)
                 content.add_child(paragraph(state.note, 'bl-note'));
+            if (state.engine)
+                content.add_child(paragraph(state.engine, 'bl-engine'));
         } else {
             top.add_child(paragraph(state.busy ?? 'Bellelangue', 'bl-heading'));
             if (!state.busy)

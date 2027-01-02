@@ -215,6 +215,21 @@ class WorkerTests(unittest.TestCase):
             self.assertIn("error", worker.process(data))
         translate.assert_called_once()
 
+    @patch("bellelangue.worker.config.load")
+    @patch("bellelangue.worker.model.translate", return_value={"translation": "red wine"})
+    def test_reports_the_engine(self, translate, load):
+        load.return_value = config.Settings()
+        result = worker.process(b'{"text":"vin rouge"}')
+        self.assertEqual(result["engine"], "Offline language packs")
+        load.return_value = config.Settings(
+            provider="libre", url="http://127.0.0.1:5000/translate"
+        )
+        self.assertEqual(worker.process(b'{"text":"vin rouge"}')["engine"], "LibreTranslate")
+        translate.side_effect = ValueError("Provider returned HTTP 401.")
+        failed = worker.process(b'{"text":"vin rouge"}')
+        self.assertEqual(failed["engine"], "LibreTranslate")
+        self.assertIn("error", failed)
+
     def test_image_limits(self):
         with self.assertRaises(ValueError):
             worker.read_image(b"\x89PNG\r\n\x1a\n" + b"\xff" * 16, "fra")
