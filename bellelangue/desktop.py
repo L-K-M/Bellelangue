@@ -292,7 +292,7 @@ class Window(Adw.ApplicationWindow):
         self.stop_speech()
         if self.copy_reset:
             GLib.Source.remove(self.copy_reset)
-            self.copy_reset = 0
+            self.reset_copy()
         if self.pending:
             self.pending.force_exit()
             self.pending = None
