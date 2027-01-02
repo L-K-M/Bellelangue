@@ -423,6 +423,19 @@ export default class Bellelangue extends Extension {
             widget.label = 'Copied';
         else
             widget.child.icon_name = 'object-select-symbolic';
+        const kind = widget === this._copyButton ? 'translation' : 'original';
+        this._copySerials ??= {};
+        this._copySerials[kind] = (this._copySerials[kind] ?? 0) + 1;
+        const serial = this._copySerials[kind];
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
+            if (serial !== this._copySerials[kind] || !this._popup || !controls(this._popup).includes(widget))
+                return GLib.SOURCE_REMOVE;
+            if (widget === this._copyButton)
+                widget.label = 'Copy translation';
+            else
+                widget.child.icon_name = 'edit-copy-symbolic';
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _listen(widget, text, language, original = false) {
