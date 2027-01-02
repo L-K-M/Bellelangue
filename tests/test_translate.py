@@ -103,7 +103,23 @@ class ProviderTests(unittest.TestCase):
             _, path, headers, body = send.call_args.args
             self.assertEqual(path, "/v2/translate")
             self.assertEqual(headers["Authorization"], "DeepL-Auth-Key dummy")
-            self.assertEqual(body, {"text": ["Zug"], "target_lang": "EN"})
+            self.assertEqual(body, {"text": ["Zug"], "target_lang": "EN-US"})
+
+    def test_deepl_regional_target_variants_keep_bare_source(self):
+        for target, expected in (
+            ("en", "EN-US"),
+            ("pt", "PT-PT"),
+            ("fr", "FR"),
+            ("de", "DE"),
+            ("nb", "NB"),
+        ):
+            settings = prefs("deepl", use_key=True, target=target)
+            body, _ = model.request(settings, "text", "dummy")
+            self.assertEqual(body["target_lang"], expected)
+        settings = prefs("deepl", use_key=True, source="en", target="de")
+        body, _ = model.request(settings, "Hello", "dummy")
+        self.assertEqual(body["source_lang"], "EN")
+        self.assertEqual(body["target_lang"], "DE")
 
     @patch("bellelangue.model.send")
     def test_chat_envelopes(self, send):

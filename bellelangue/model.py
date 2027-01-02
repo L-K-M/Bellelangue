@@ -12,6 +12,11 @@ LIMIT = 4000
 MAX_REPLY = 128 * 1024
 MAX_CATALOG = 4 * 1024 * 1024
 INVALID_CATALOG = "Couldn’t read the provider’s model list. Enter a model ID manually."
+# DeepL accepts bare EN/PT as SOURCE codes, but EN/PT are deprecated as
+# TARGETS and the API asks for regional variants. Use the variants the bare
+# codes historically defaulted to, so existing translations do not change
+# dialect; a future provider-capability map can expose the choice.
+DEEPL_TARGET_VARIANTS = {"en": "EN-US", "pt": "PT-PT"}
 BAD = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 PRIVATE = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}"
@@ -152,7 +157,8 @@ def request(settings, text, key):
     headers["Content-Type"] = "application/json"
     source, target = settings.source, settings.target
     if protocol == "deepl":
-        body = {"text": [text], "target_lang": target.upper()}
+        target_code = DEEPL_TARGET_VARIANTS.get(target, target.upper())
+        body = {"text": [text], "target_lang": target_code}
         if source != "auto":
             body["source_lang"] = source.upper()
     elif protocol == "libre":
