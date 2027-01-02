@@ -106,8 +106,11 @@ class Window(Adw.ApplicationWindow):
         controls.append(self.go)
         box.append(controls)
         self.result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.output = label(selectable=True, css_classes=["title-3"])
-        self.note = label(selectable=True)
+        self.output = label(selectable=True, css_classes=["body"], margin_top=2)
+        attributes = Pango.AttrList()
+        attributes.insert(Pango.attr_weight_new(Pango.Weight.MEDIUM))
+        self.output.set_attributes(attributes)
+        self.note = label(selectable=True, css_classes=["dim-label"])
         self.copy = Gtk.Button(label="Copy translation", halign=Gtk.Align.START)
         self.copy.connect("clicked", self.copy_text)
         self.read_translation = Gtk.Button(
@@ -325,6 +328,12 @@ class Window(Adw.ApplicationWindow):
         self.actions.set_visible("translation" in state)
         self.copy.set_label("Copy translation")
         self.output.set_label(state.get("translation", ""))
+        self.note.remove_css_class("error")
+        self.note.remove_css_class("dim-label")
+        if state.get("error"):
+            self.note.add_css_class("error")
+        else:
+            self.note.add_css_class("dim-label")
         self.note.set_label(state.get("error") or state.get("note", ""))
         self.note.set_visible(bool(self.note.get_label()))
         source = self.detected = state.get("detected", "")
