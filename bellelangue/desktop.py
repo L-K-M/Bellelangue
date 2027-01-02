@@ -174,7 +174,8 @@ class Window(Adw.ApplicationWindow):
 
     def update_setup(self):
         self.setup.set_revealed(
-            self.prefs.provider == "offline" and not any(offline.installed(pair) for pair in offline.PAIRS)
+            self.prefs.provider == "offline"
+            and not any(offline.installed(pair) for pair in offline.PAIRS)
         )
 
     def edit(self, request):
@@ -183,6 +184,8 @@ class Window(Adw.ApplicationWindow):
         if not isinstance(text, str) or self.get_visible_dialog():
             return
         self.stop()
+        # Clear the old result before the languages change.
+        self.changed()
         for menu, choices, code in (
             (self.source, self.sources, request.get("source")),
             (self.target, self.targets, request.get("target")),
@@ -222,7 +225,9 @@ class Window(Adw.ApplicationWindow):
         self.go.set_sensitive(not empty)
         self.copy_original.set_sensitive(not empty)
         self.copy_original.set_icon_name("edit-copy-symbolic")
-        self.read_original.set_visible(self.voice_available and not empty and self.source.get_selected() != 0)
+        self.read_original.set_visible(
+            self.voice_available and not empty and self.source.get_selected() != 0
+        )
         self.output.set_label("")
         self.note.set_label("")
 
