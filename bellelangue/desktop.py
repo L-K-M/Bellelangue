@@ -331,8 +331,10 @@ class Window(Adw.ApplicationWindow):
         self.read_original.set_visible(
             self.voice_available and (bool(source) or self.source.get_selected() != 0)
         )
-        if source and self.source.get_selected() == 0:
-            self.engine.set_label(f"{LANGUAGES[source]} · {config.PROVIDERS[self.prefs.provider][0]}")
+        provider = config.PROVIDERS[self.prefs.provider][0]
+        self.engine.set_label(
+            f"{LANGUAGES[source]} · {provider}" if source and self.source.get_selected() == 0 else provider
+        )
         self.input.grab_focus()
 
 
