@@ -106,6 +106,21 @@ These are implemented but not merged:
   fallback and report doubtful readings.
 - [#55](https://github.com/L-K-M/Bellelangue/pull/55): show names for 90 further
   Tesseract language packs in Settings.
+- [#42](https://github.com/L-K-M/Bellelangue/pull/42): show the GNOME
+  shortcut setup explanation whenever the Enable control is visible.
+- [#46](https://github.com/L-K-M/Bellelangue/pull/46): stamp offline packs,
+  offer verified updates, and preserve the previous pack across cancellation
+  or interrupted replacement.
+- [#48](https://github.com/L-K-M/Bellelangue/pull/48): serialize offline
+  runtime preparation and pack installation with an interprocess lock.
+- [#50](https://github.com/L-K-M/Bellelangue/pull/50): preserve an unsaved
+  typed API key while correcting its endpoint; provider changes still clear it.
+- [#52](https://github.com/L-K-M/Bellelangue/pull/52): show a live desktop
+  input counter, warn near 4,000 characters, and disable translation over it.
+- [#54](https://github.com/L-K-M/Bellelangue/pull/54): show a labeled Cancel
+  action in busy popups and align the busy header.
+- [#56](https://github.com/L-K-M/Bellelangue/pull/56): restore copy labels and
+  icons in the desktop window and popup two seconds after use.
 
 Some of these touch the same lines: #10 and #15, #17 and #19, #29 and #30,
 #30 and #32, and #31 with #32 and #37. #20 overlaps #31, #35 and #37; #26
@@ -140,6 +155,18 @@ in the secret filter (keep the stricter token rule, the Luhn check and the
 tests from both); #53 overlaps #10 and #15 in `ocr.py` and `worker.py` and
 answers the OCR polarity item under Performance; #55 touches only
 `languages.py` and its test.
+
+The seven swe-2-1 follow-ups add another overlap set. #42 overlaps #49's
+extension-status work; #46 belongs with #14, #33 and the pack-version section
+below; #48 belongs with #14, #22, #33, #38 and #46. #52 is a narrower
+character-counter implementation than #20 and #37; whichever implementation is
+chosen should retain live warning and over-limit disabling. #54 duplicates #34's busy Stop action,
+while #56 duplicates copy-reset parts of #13, #35 and #39. #50 is mostly
+independent but must be preserved through any Settings rewrites. Prefer the
+more complete implementation in each cluster, while retaining #46's version
+migration tests, #48's lock contention test, #52's rendered counter layout,
+#54's explicit activation probe and #56's independent original/translation
+timer handling.
 
 ## Correctness and recovery
 
@@ -282,6 +309,13 @@ cancellation between preparation phases. Test concurrent installers,
 cancellation during preparation and failed extraction. Keep partial models
 invisible and preserve a working existing installation.
 
+#48 implements the first half of this with a non-blocking `flock` around the
+runtime and pack mutations, rejecting the second operation before network or
+disk work. It does not queue or wait cancellably, and it was written
+independently of #46's update-aware replacement. Merge those two deliberately:
+acquire one lock around the whole update, recheck state inside it, preserve the
+previous valid pack, and keep the cancellation-phase work from #22/#38.
+
 ### Version offline packs for verified updates
 
 `PAIRS` contains versions and digests, but installations store no pack version,
@@ -291,6 +325,12 @@ digest only after atomic activation, offer Update when the pin changes, and
 keep the old valid pack on download or activation failure. Coordinate this with
 the installation lock and #33 removal. Test upgrade, cancellation, corrupt
 metadata and two app instances.
+
+#46 implements the version marker, migration baseline, Settings Update action,
+backup replacement and deterministic synthetic tests. Before choosing it,
+reconcile its replacement strategy with #14's completeness checks and #48's
+interprocess lock, then verify one real pack update and one interrupted update
+on a supported Linux system.
 
 ### Flatpak: the Shell settings schema may be missing
 
@@ -319,6 +359,11 @@ message, but `check_shell()` writes the description only when Enable was
 clicked. The first run then shows a bare button (reproduced in the headless
 container: `visible True`, `description ''`). Write `problem or message` into
 the description. #49 adds extension status text; make sure this case is covered.
+
+#42 implements exactly this first-run status change and #49 includes related
+status text in a larger desktop rewrite. Verify the missing-extension state in
+a real login after either lands, because the container harness normally enables
+the extension during setup.
 
 ## Popup and desktop interaction
 
@@ -519,6 +564,103 @@ Prefer a brief Copied acknowledgement to permanent label mutation, a compact
 pronunciation card for single words, and a one-click missing-direction setup
 flow. Do not add celebratory animation, decorative telemetry or marketing
 copy to routine translation work.
+
+### Additional findings from the swe-2-1 review
+
+These items were not already covered above. They are smaller than the active
+PR clusters but should be shovel-ready once those clusters settle.
+
+- **Runtime installation deadlines.** Creating the venv, installing wheels and
+  validating imports each have a fixed 180-second subprocess ceiling. Slow
+  connections can therefore fail work that would eventually succeed. Use
+  visible phases, a more generous overall deadline and retry/resume guidance;
+  test a throttled fixture rather than only mocking success.
+- **Preflight offline disk space.** A first install needs the runtime, a model
+  archive, unpacked files and temporary overlap. Estimate the requirement for
+  the selected pack, compare `shutil.disk_usage`, and name the approximate
+  space before downloading. Test exact-boundary and almost-full filesystems.
+- **Manual same-language copy.** `offline.route()` says “Detected English” even
+  when the user explicitly chose English → English. Use a neutral direction such
+  as “Source and target are both English” while preserving the detected-language
+  wording for automatic detection. Test manual, automatic and pivot cases.
+- **Classify OCR failures without leaking data.** Tesseract exits currently
+  collapse into one message. Precheck traineddata availability and input format,
+  then distinguish missing language data, unsupported combinations and invalid
+  images; do not echo stderr or image-derived paths. Add synthetic fixtures for
+  each recovery path.
+- **OCR preprocessing beyond polarity.** #53 covers polarity/confidence, but
+  contrast normalization, sharpening small text and choosing segmentation for
+  lines versus paragraphs remain unmeasured. Evaluate dark-mode editor text,
+  light documents, low contrast, small type and mixed UI captures before adding
+  another pass; preserve image limits and in-memory handling.
+- **Stranded saved keys.** Keys are scoped by provider and endpoint, but the UI
+  only exposes the current destination. Add a small saved-keys manager or an
+  explicit retention warning when leaving a keyed endpoint. Never display the
+  secret itself; test provider, endpoint and custom-host transitions.
+- **Portable executable discovery.** `/usr/bin/espeak-ng` and the launcher's
+  `/usr/bin/python3` are Fedora/Ubuntu assumptions. Use `PATH` lookup where the
+  execution context permits it and keep Flatpak host boundaries explicit. The
+  separate `secret-tool` runtime question remains above.
+- **Structured worker progress.** The one-shot JSON protocol cannot distinguish
+  OCR, detection, model loading and provider network time. Version the protocol
+  and add bounded progress events without weakening stdin/stdout pipe behavior
+  or response validation. Keep cancellation compatible with #15.
+- **Responsive desktop language row.** The source dropdown, direction control
+  and target dropdown remain horizontal at narrow widths. Use the existing
+  breakpoint to stack or compact them and test 320 px, 460 px, wide layouts and
+  long language names together with whichever Swap implementation lands.
+- **Explicit directional focus geometry.** The popup's nearest-center focus
+  scoring depends on incidental x positions and a 2 px same-row threshold; Down
+  from the target language can reach the copy-original icon instead of the
+  primary action. After the picker PRs settle, replace or validate this against
+  an explicit order/geometry model and drive every arrow direction in wrapped,
+  search and error states.
+- **Adaptive popup width.** Keep the compact sheet for short answers but let it
+  grow within a bounded range (roughly 380–560 px) for long language names and
+  translations, constrained by the invocation monitor's work area. Verify RTL,
+  200% scaling and narrow displays rather than choosing width from CSS alone.
+- **Streaming chat translations.** Complete-response waiting makes long remote
+  translations feel slow. Consider streaming a temporary plaintext view while
+  validating the final structured response, or a two-phase plain/structured
+  protocol. Treat this as a protocol design task, not a cosmetic progress bar.
+- **Safe provider test action.** Settings cannot verify key/model/endpoint
+  until a real translation. Add an explicit test that sends a tiny harmless
+  phrase only after consent and classifies authentication, missing model,
+  quota, network and endpoint failures without exposing response bodies or
+  secrets. Coordinate with the sanitized provider-error work above.
+- **Offline single-word glosses.** A licensed, small local dictionary could add
+  part of speech, gender/plural and one example for the five offline languages.
+  Keep the popup a translator, label uncertain data, and audit license and
+  installed size before committing data files.
+- **Mixed-language selections.** Detect sentence boundaries and offer an
+  explicit “translate the French sentences” choice rather than silently
+  changing the meaning of the whole selection. Prototype only after measuring
+  detector accuracy on mixed paragraphs.
+- **Shortcut conflict guidance.** If Shell cannot grab a configured keybinding,
+  name the failed shortcut and show precise troubleshooting or copyable
+  `gsettings` guidance. Test with a deliberately conflicting binding; do not
+  claim conflict detection that Shell cannot actually report.
+- **Speech preferences.** Add rate, voice where available, and a Preview action
+  in Settings rather than the fast translation path. Verify real audio output
+  and keep process cancellation independent from translation cancellation.
+- **Capture magnifier.** While drawing an OCR rectangle, magnify the pixels
+  around the pointer for small text. Keep it transient, respect reduced motion
+  and test fractional scaling.
+- **Optional transliteration.** For scripts the user may not read, offer a
+  transliteration beneath the translation without replacing the native-script
+  answer. Use provider data where available and label offline transliteration
+  as approximate.
+- **Copy original plus translation.** Add a secondary action for support chats
+  that copies two clearly labeled short lines. Do not make it the default Copy
+  action or include OCR images/history.
+- **Carry the enamel identity into the native window.** Do not paste the ornate
+  icon into the UI. Reuse only its restrained deep-red accent, warm neutrals
+  and brass focus/selection consistently, and consider simplified small icon
+  variants. Validate against Adwaita light/dark and high-contrast themes.
+- **Session-only restore.** If real use shows accidental popup loss is common,
+  consider an explicitly explained in-memory restore of the current result,
+  never written to disk and cleared on lock/logout. This is a privacy decision,
+  not a hidden history feature.
 
 ## Performance
 
@@ -725,6 +867,30 @@ fixtures synthetic and local.
   everything look twice as large; do not use it to judge HiDPI layouts.
 - In Shell 50.1 `St.Spinner` and `ui/spinner.js` do not exist, and
   `St.DrawingArea` has no `repaint` property (use `queue_repaint()`).
+- PR #42 passed 54 tests, compiled the Python package and drove the GTK app
+  plus Shell popup in the disposable GNOME container. The exact missing-
+  extension first-login state remains unverified because the harness enables
+  the extension during setup.
+- PR #46 passed 59 tests, including deterministic current/outdated/missing
+  version, replacement, cancellation and interrupted-replacement fixtures. It
+  did not download a real 66–151 MB Argos pack or render the changed Settings
+  row in GTK.
+- PR #48 passed 55 tests, including kernel file-lock contention proving that
+  downloads and runtime subprocesses are not started and that the lock can be
+  reacquired. It did not run two real concurrent GUI downloads.
+- PR #50 instantiated the real Preferences dialog in headless GTK: editing the
+  endpoint preserved a typed secret and switching providers cleared it. No real
+  provider account or key submission was used.
+- PR #52 probed hidden/normal/warning/error counter states and Translate
+  sensitivity at 1, 3,599, 3,600, 4,000 and 4,001 characters, then rendered
+  the desktop window in GNOME and fixed counter wrapping. Screen-reader
+  announcement behavior was not verified.
+- PR #54 rendered the busy Shell popup, verified labeled Cancel and Close
+  controls, activated Cancel through Shell eval and confirmed closure. It did
+  not cancel a real large OCR/model workload.
+- PR #56 verified immediate and restored copy feedback after 2.3 seconds in
+  both the real GTK window and the real Shell popup. Rapid copy/redraw
+  permutations on a physical multi-monitor desktop remain untested.
 
 ## Smaller items from the MiniMax-M4 review
 
@@ -740,22 +906,3 @@ fixtures synthetic and local.
   `min(8, os.cpu_count() or 1)` after measuring on a small machine.
 - **New Tesseract packs still show their code.** #55 names 90 packs; generate
   the table from iso-codes at build time if it needs to keep growing.
-
-The four short sections below repeat items that appear earlier in this
-document; they are kept until the next consolidation pass.
-
-## Offline multi-line performance
-
-In inference.run each line makes a separate translate_batch call. Benchmark 100 subtitle lines against grouping consecutive segments within the existing eight-item batch budget. Keep line indices, blank lines and long sentence boundaries through both pivot passes. Compare output and peak memory on real packs before enabling.
-
-## Popup typography
-
-Keep the warm dark sheet and prominent answer. At large text sizes measure the longest language pair with Settings and the speech controls on a narrow work area. If clipped, let the pair wrap above actions and keep focus order aligned. Compare high contrast, RTL and 200% scaling with long translations.
-
-## Phrase rehearsal
-
-Prototype a keyboard-accessible “Try from memory” action in the desktop result menu that conceals the answer and lets Listen replay the original. Reveal in place, keep focus, clear on edits and never retain history or resend text. Validate demand before adding permanent controls.
-
-## OCR preferences
-
-Saving unrelated settings rebuilds OCR choices from installed codes in sorted order. Test a temporarily missing pack and a saved fra+eng priority. Preserve priority and missing choices across unrelated saves, with a visible way to remove unavailable codes. Decide how to show priority before changing selection behavior.
