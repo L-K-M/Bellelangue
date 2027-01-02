@@ -139,7 +139,15 @@ class Preferences(Adw.Dialog):
         )
         self.packs = Adw.ExpanderRow(title="Language packs")
         self.pack_buttons = {}
-        self.pack_group = group(page, "", self.packs)
+        self.pack_group = group(
+            page,
+            "Offline language packs",
+            self.packs,
+            description=(
+                "Downloads start immediately and stay installed, even if you close "
+                "Settings without saving other changes."
+            ),
+        )
         self.engine_row = Adw.ActionRow(
             title="Update offline engine", subtitle="Improve detection for short selections."
         )
@@ -273,7 +281,6 @@ class Preferences(Adw.Dialog):
     def refresh_provider(self):
         provider = selected(self.provider, PROVIDERS)
         local = provider == "offline"
-        self.pack_group.set_visible(local)
         if local != (self.targets is offline.OFFLINE):
             source = selected(self.source, self.sources)
             target = selected(self.target, self.targets)
@@ -305,10 +312,7 @@ class Preferences(Adw.Dialog):
             f"Send selected, recognised or typed text to {url or 'this provider'}. Fees may apply."
         )
         if local:
-            description = (
-                "Download packs from Argos. The first download also installs the translation "
-                "engine from PyPI. Translations stay on this device."
-            )
+            description = "Translations run on this device using the installed language packs."
         elif remote:
             description = "API keys are stored in your desktop keyring."
         else:
