@@ -24,6 +24,32 @@ def short_language(text, languages, frequency):
     return code
 
 
+# Abbreviations of the five supported languages that usually come before a name or a number.
+ABBREVIATIONS = set(
+    "abb abs av bd bsp bzw ca dott dr dra evtl fig figg gen ggf hr inkl jr mme mlle mr mrs "
+    "ms nr núm nro pag pág prof rev sig sr sra srta st str tel vgl vol vs zzgl".split()
+)
+
+
+def sentences(line):
+    """Split at the end of sentences, not after "z. B.", "Dr." or "am 3. Mai"."""
+    start = 0
+    for end in re.finditer(r"[.!?…](?:\s?»|[\"'”’)\]])*\s+", line):
+        following = line[end.end() : end.end() + 1]
+        if following.islower():
+            continue
+        if line[end.start()] == ".":
+            word = re.search(r"[^\W_]*$", line[start : end.start()]).group()
+            initial = len(word) == 1 and word != "I"
+            ordinal = word.isdecimal() and len(word) < 3
+            if initial or ordinal or word.lower() in ABBREVIATIONS:
+                continue
+        yield line[start : end.end()].strip()
+        start = end.end()
+    if line[start:].strip():
+        yield line[start:].strip()
+
+
 def segments(line, tokenizer):
     # Never silently lose text at the model's input limit.
     pieces = tokenizer.encode(line, out_type=str)
@@ -43,8 +69,7 @@ def run(text, pack):
     translator = ctranslate2.Translator(str(pack / "model"), device="cpu", intra_threads=4)
     output = []
     for line in text.splitlines():
-        sentences = re.split(r"(?<=[.!?])\s+", line.strip())
-        inputs = [s for sentence in sentences for s in segments(sentence, tokenizer)]
+        inputs = [s for sentence in sentences(line) for s in segments(sentence, tokenizer)]
         results = (
             translator.translate_batch(
                 inputs, beam_size=3, max_batch_size=8, max_input_length=0, max_decoding_length=512
