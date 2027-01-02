@@ -1,6 +1,8 @@
 import hashlib
 import io
+import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -43,6 +45,20 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(offline.detect("Merci"), "fr")
             self.assertNotIn("Merci", run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs["input"], "Merci")
+
+    def test_sentence_detection_skips_short_detector(self):
+        text = "This sentence has more than eight words in it."
+        langdetect = types.ModuleType("langdetect")
+        langdetect.DetectorFactory = types.SimpleNamespace(seed=0)
+        langdetect.LangDetectException = RuntimeError
+        langdetect.detect = lambda _text: "en"
+        with (
+            patch.object(offline, "PYTHON", Path(__file__)),
+            patch("bellelangue.offline.subprocess.run") as run,
+            patch.dict(sys.modules, {"langdetect": langdetect}),
+        ):
+            self.assertEqual(offline.detect(text), "en")
+            run.assert_not_called()
 
     def test_cancelled_pack_is_never_unpacked(self):
         with (

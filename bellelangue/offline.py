@@ -3,6 +3,7 @@
 import hashlib
 import http.client
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -146,7 +147,8 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
 def detect(text):
     # A statistical detector trained on prose struggles with isolated words.
     # The frequency lists live alongside the packs, never in system Python.
-    if len(text) <= 128 and PYTHON.exists():
+    words = re.findall(r"[^\W\d_]+", text)
+    if len(text) <= 128 and 1 <= len(words) <= 8 and PYTHON.exists():
         try:
             code = subprocess.run(
                 [PYTHON, "-I", INFERENCE, "--detect", *OFFLINE],
