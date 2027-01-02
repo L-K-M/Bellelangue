@@ -28,10 +28,38 @@ PAIRS = {
     "en_it": ("1_0", 88, "dde2180001a47904ecbbd688a41e35db8a040e4fd5b52e4f29b4bb499516ab32"),
     "en_es": ("1_0", 88, "d698d0ef87ad70d5d184b7fa6965905bf4368f09a2bb9ffb165a79bac96af0c4"),
 }
+# Installations before pack markers used these versions. Keep this migration
+# baseline unchanged when PAIRS gains a newer generation.
+UNSTAMPED_VERSIONS = {
+    "fr_en": "1_9",
+    "de_en": "1_3",
+    "it_en": "1_0",
+    "es_en": "1_0",
+    "en_fr": "1_9",
+    "en_de": "1_3",
+    "en_it": "1_0",
+    "en_es": "1_0",
+}
+VERSION_FILE = ".bellelangue-version"
 
 
 def installed(pair):
     return PYTHON.exists() and (ROOT / "packs" / pair / "model/model.bin").exists()
+
+
+def pack_version(pair):
+    if not installed(pair):
+        return ""
+    try:
+        return (ROOT / "packs" / pair / VERSION_FILE).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return UNSTAMPED_VERSIONS[pair]
+    except (OSError, UnicodeError):
+        return ""
+
+
+def up_to_date(pair):
+    return pack_version(pair) == PAIRS[pair][0]
 
 
 def label(pair):
@@ -102,6 +130,28 @@ def unpack(archive, folder, checksum):
         raise ValueError("This pack is incomplete.")
 
 
+def replace_pack(staging, pair):
+    target = ROOT / "packs" / pair
+    backup = ROOT / "packs" / (pair + ".previous")
+    if backup.exists() and not target.exists():
+        # Restore the survivor of an interrupted earlier replacement.
+        backup.rename(target)
+    if backup.exists():
+        shutil.rmtree(backup, ignore_errors=True)
+    moved = False
+    if target.exists():
+        target.rename(backup)
+        moved = True
+    try:
+        Path(staging).rename(target)
+    except OSError:
+        if moved and not target.exists():
+            backup.rename(target)
+        raise
+    if moved:
+        shutil.rmtree(backup, ignore_errors=True)
+
+
 def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     version, size, digest = PAIRS[pair]
     url = f"https://argos-net.com/v1/translate-{pair}-{version}.argosmodel"
@@ -110,7 +160,7 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
     if not runtime_ready():
         progress("Installing the offline engine…")
         prepare_runtime()
-    if cancelled() or installed(pair):
+    if cancelled() or up_to_date(pair):
         return
     with tempfile.TemporaryDirectory(dir=packs) as staging, tempfile.TemporaryFile(dir=packs) as archive:
         try:
@@ -135,8 +185,9 @@ def install(pair, progress=lambda *args: None, cancelled=lambda: False):
             progress("Checking the download…")
             archive.seek(0)
             unpack(archive, Path(staging), digest)
-            if not cancelled() and not installed(pair):
-                Path(staging).rename(packs / pair)
+            (Path(staging) / VERSION_FILE).write_text(version + "\n", encoding="utf-8")
+            if not cancelled():
+                replace_pack(staging, pair)
         except (OSError, http.client.HTTPException, zipfile.BadZipFile):
             raise ValueError(
                 "Couldn’t download the pack. Check your connection and free space."

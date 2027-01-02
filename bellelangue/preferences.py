@@ -200,16 +200,19 @@ class Preferences(Adw.Dialog):
         self.banner.set_revealed(bool(problem))
 
     def refresh_packs(self):
-        count = 0
+        count = updates = 0
         for pair, button in self.pack_buttons.items():
             installed = offline.installed(pair)
+            current = offline.up_to_date(pair)
             count += installed
-            button.set_label("Installed" if installed else "Download")
-            button.set_sensitive(not installed)
+            updates += installed and not current
+            button.set_label("Installed" if current else "Update" if installed else "Download")
+            button.set_sensitive(not current)
         self.engine_row.set_visible(count > 0 and not offline.runtime_ready())
-        self.packs.set_subtitle(
-            f"{count} installed" if count else "Download a pair to translate offline"
-        )
+        subtitle = f"{count} installed" if count else "Download a pair to translate offline"
+        if updates:
+            subtitle += f" · {updates} update{'s' if updates != 1 else ''} available"
+        self.packs.set_subtitle(subtitle)
 
     def cancel_download(self, *_):
         if self.cancel:
