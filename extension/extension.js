@@ -46,6 +46,15 @@ function languageButton(name, description, callback) {
     return widget;
 }
 
+function swapDirection(state) {
+    if (!state?.languages)
+        return null;
+    const source = state.source === 'auto' ? state.detected : state.source;
+    if (!source || source === state.target || !state.languages[source] || !state.languages[state.target])
+        return null;
+    return [state.target, source];
+}
+
 function controls(actor) {
     if (actor instanceof St.Button)
         return [actor];
@@ -299,6 +308,15 @@ export default class Bellelangue extends Extension {
         this._draw();
     }
 
+    _swap() {
+        const state = this._state;
+        const direction = state && !state.busy ? swapDirection(state) : null;
+        if (!direction)
+            return;
+        const [source, target] = direction;
+        this._translate({text: state.text, source, target});
+    }
+
     _draw(pick = '', restore = '') {
         const sheet = this._popup;
         if (!this._state.busy)
@@ -343,7 +361,10 @@ export default class Bellelangue extends Extension {
             if (restore === 'target')
                 focus = into;
             top.add_child(from);
-            top.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: 14}));
+            if (swapDirection(state))
+                top.add_child(button('Swap languages', () => this._swap(), 'view-refresh-symbolic'));
+            else
+                top.add_child(new St.Icon({icon_name: 'go-next-symbolic', icon_size: 14}));
             top.add_child(into);
             top.add_child(new St.Widget({x_expand: true}));
             top.add_child(settings);
