@@ -216,6 +216,12 @@ def translate(settings, text, key=""):
     text = normalize_lines(text)
     if not text.strip() or len(text) > LIMIT or BAD.search(text):
         raise ChoiceError("Select up to 4,000 characters of plain text.")
+    if settings.source != "auto" and settings.source == settings.target:
+        # Offline rejects this in route(); remote providers would answer with an error
+        # about the key or quota, or with the unchanged text.
+        raise ChoiceError(
+            f"Source and target are both {LANGUAGES[settings.target]}. Choose another target language."
+        )
     if settings.provider == "offline":
         from .offline import translate_offline
 

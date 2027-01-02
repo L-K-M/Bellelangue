@@ -151,6 +151,17 @@ class OfflineTests(unittest.TestCase):
         self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
         self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
 
+    @patch("bellelangue.offline.installed", return_value=True)
+    @patch("bellelangue.offline.subprocess.run")
+    def test_detected_same_language_keeps_its_wording(self, run, _):
+        # After detection the message says what was found; a chosen pair says "both".
+        with (
+            patch.object(offline, "detect", return_value="fr"),
+            self.assertRaisesRegex(errors.ChoiceError, "Detected French"),
+        ):
+            offline.translate_offline("Bonjour", "auto", "fr")
+        run.assert_not_called()
+
     def test_broken_engine_asks_for_an_update_not_a_download(self):
         with (
             patch.object(offline, "installed", return_value=True),

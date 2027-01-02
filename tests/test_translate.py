@@ -166,6 +166,20 @@ class ProviderTests(unittest.TestCase):
                     model.translate(settings, "Zug", "dummy")
                 self.assertEqual(errors.action_of(caught.exception), "settings" if status in (401, 403) else "retry")
 
+    @patch("bellelangue.model.send")
+    def test_same_language_is_refused_before_any_request(self, send):
+        settings = prefs("deepl", use_key=True)
+        for source in ("fr", "en"):
+            for provider in ("deepl", "libre", "llama"):
+                with self.subTest(source=source, provider=provider):
+                    options = {"model": "test"} if provider == "llama" else {}
+                    current = prefs(provider, use_key=True, source=source, target=source, **options)
+                    with self.assertRaises(errors.ChoiceError) as caught:
+                        model.translate(current, "Zug", "dummy")
+                    self.assertIn(f"Source and target are both {config.LANGUAGES[source]}", str(caught.exception))
+                    self.assertIsNone(errors.action_of(caught.exception))
+        send.assert_not_called()
+
     def test_settings_problems_open_settings(self):
         self.assertEqual(errors.action_of(errors.SettingsError("x")), "settings")
         self.assertIsNone(errors.action_of(errors.ChoiceError("x")))
